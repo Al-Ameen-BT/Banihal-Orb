@@ -1,5 +1,13 @@
 # Changelog
 
+## [v-1-12-26]
+
+### Added
+
+- Unified durable ticketing notifications across all roles (`USER`, `ORG_ADMIN`, `ADMINISTRATOR`), including status-change notifications, assignment notifications, and cross-store escalation status mirroring.
+- PWA support with Web App Manifest (`/manifest.webmanifest`), global service worker registration, push subscription sync, and query-aware notification click routing.
+- Adopted `v-n-MM-Y` product versioning format (`v-1-12-26`).
+
 ## [2.0.0-dev.0] — Unreleased
 
 This is a development version, not a production release.

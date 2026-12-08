@@ -2,10 +2,8 @@ import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const number = '(0|[1-9][0-9]*)';
-const identifier = '(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
-const semver = new RegExp(`^${number}\\.${number}\\.${number}(?:-${identifier}(?:\\.${identifier})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`);
-export const validVersion = value => typeof value === 'string' && semver.test(value);
+const format = /^v-(?:0|[1-9][0-9]*)-(?:0[1-9]|1[0-2])-[0-9]{2}$/;
+export const validVersion = value => typeof value === 'string' && format.test(value);
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
 function metadata(root) {
@@ -30,12 +28,12 @@ export function checkVersion(root, tag) {
       throw new Error(`Version mismatch in ${file.path}; run node scripts/version.mjs set ${version}`);
     }
   }
-  if (tag && tag !== `v${version}`) throw new Error(`Release tag ${tag} does not match VERSION ${version}`);
+  if (tag && tag !== version) throw new Error(`Release tag ${tag} does not match VERSION ${version}`);
   return version;
 }
 
 export function setVersion(root, version) {
-  if (!validVersion(version)) throw new Error('Invalid version; use SemVer without the v prefix');
+  if (!validVersion(version)) throw new Error('Invalid version; use v-n-MM-Y format (e.g. v-1-12-26)');
   // Read and validate every target before changing any file.
   const files = metadata(root).map(file => {
     file.data.version = version;
@@ -63,6 +61,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     if (command === 'set' && value && !tagValue) console.log(`Product version: ${setVersion(root, value)}`);
     else if (command === 'check' && (!value || (value === '--tag' && tagValue))) console.log(`Product version: ${checkVersion(root, tagValue)}`);
-    else throw new Error('Usage: node scripts/version.mjs check [--tag vX.Y.Z] | set X.Y.Z');
+    else throw new Error('Usage: node scripts/version.mjs check [--tag v-n-MM-Y] | set v-n-MM-Y');
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
