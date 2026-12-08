@@ -2,6 +2,8 @@ import { runWithTicketDb, getTicketDb, getTicketDbScope, type TicketDbScope } fr
 import { prisma } from '../../../config/database';
 import * as db from '../ticketing.client';
 import { resolveTicketActor, resolveB2bIdentity } from '../identity';
+import { notify } from '../../notifications/notifications.service';
+import { formatStatusLabel } from './ticketNotify';
 
 // ─── Escalation mirror: keep an escalated ticket and its admin copy in step ────
 // escalateTicket COPIES a ticket from the shared store (b2b_ticket) into the
@@ -107,7 +109,75 @@ export async function mirrorFields(ticketId: string, fields: { resolvedMethods?:
   await runWithTicketDb(link.scope, () => db.updateTicketRow(link.ticketId, data));
 }
 
+/**
+ * Mirror a platform administrator's status update on an escalated ticket back to
+ * the org's source ticket as an activity entry + durable notification (and Web Push).
+ * Deliberately does NOT overwrite the source ticket's `status` column.
+ */
+export async function mirrorStatusUpdate(
+  ticketId: string,
+  actorId: string,
+  oldStatus: string,
+  newStatus: string,
+): Promise<void> {
+  if (oldStatus === newStatus) return;
+  if (getTicketDbScope() !== 'admin') return;
+
+  const link = await findLink(ticketId);
+  if (!link || link.scope !== 'default') return;
+
+  const [bridgedActorId, actorB2b] = await Promise.all([
+    bridgeAuthor(actorId, 'admin', 'default', link.reporterId),
+    resolveB2bIdentity(actorId).catch(() => null),
+  ]);
+
+  const newLabel = formatStatusLabel(newStatus);
+  await runWithTicketDb('default', async () => {
+    await db.writeActivity({
+      type: 'updated',
+      ticketId: link.ticketId,
+      userId: bridgedActorId,
+      field: 'escalation_status',
+      oldValue: oldStatus,
+      newValue: newStatus,
+      description: `Platform support updated status: ${formatStatusLabel(oldStatus)} → ${newLabel}`,
+    });
+
+    const [sourceTicket, watchers] = await Promise.all([
+      db.getTicketById(link.ticketId),
+      db.listWatchers(link.ticketId).catch(() => []),
+    ]);
+    if (!sourceTicket) return;
+
+    const candidateIds = new Set<string>();
+    if (sourceTicket.reporter?.id) candidateIds.add(sourceTicket.reporter.id);
+    if (sourceTicket.assignee?.id) candidateIds.add(sourceTicket.assignee.id);
+    for (const w of watchers) candidateIds.add(w.id);
+
+    const seenUsers = new Set<string>();
+    if (actorB2b) seenUsers.add(actorB2b.userId);
+
+    for (const ticketUserId of candidateIds) {
+      const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
+      if (!recipient || seenUsers.has(recipient.userId)) continue;
+      seenUsers.add(recipient.userId);
+
+      await notify({
+        userId: recipient.userId,
+        customerId: recipient.tenantId,
+        kind: 'ticket_status_changed',
+        title: `${sourceTicket.ticketNumber} support status → ${newLabel}`,
+        body: sourceTicket.title,
+        url: `/ticketing?ticket=${sourceTicket.id}`,
+        ...(actorB2b ? { actorId: actorB2b.userId } : {}),
+        entityId: sourceTicket.id,
+      });
+    }
+  });
+}
+
 // Mirroring must never fail the user's own action — it is a best-effort side effect.
 export function mirrorInBackground(run: () => Promise<void>): void {
-  void run().catch((err) => console.error('[escalationMirror] mirror failed:', err));
+  const scope = getTicketDbScope();
+  void runWithTicketDb(scope, run).catch((err) => console.error('[escalationMirror] mirror failed:', err));
 }

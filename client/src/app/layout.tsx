@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import Providers from './providers';
@@ -18,9 +18,18 @@ const mono = JetBrains_Mono({
   display: 'swap',
 });
 
+export const viewport: Viewport = {
+  themeColor: '#0f172a',
+};
+
 export const metadata: Metadata = {
   title: 'BanihalOrb',
   description: 'Multi-tenant security operations & client management for managed security service providers.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'BanihalOrb',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

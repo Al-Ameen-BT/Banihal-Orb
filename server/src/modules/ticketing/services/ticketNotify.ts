@@ -1,14 +1,27 @@
-import { sendToUser, isPushConfigured } from '../../../lib/webpush';
+import { notify } from '../../notifications/notifications.service';
+import { getTicketDbScope, runWithTicketDb } from '../../../config/ticketDatabase';
+import * as db from '../ticketing.client';
 import { resolveB2bIdentity } from '../identity';
 import type { TicketDTO } from '../ticketing.types';
 
-// Web Push notification for "a ticket was assigned to you". Delivery is strictly
-// best-effort: the assignment is already committed, so a missing VAPID key, an
-// unbridged assignee or a dead push service must never fail the API call.
+// Notifications for ticket assignments and status transitions.
+// Delivery is strictly best-effort: the mutation is already committed, so an
+// unbridged recipient or a push service error must never fail the API call.
 
 const PRIORITY_LABEL: Record<string, string> = {
   low: 'Low priority', medium: 'Medium priority', high: 'High priority', urgent: 'Urgent',
 };
+
+const STATUS_LABEL: Record<string, string> = {
+  todo: 'To Do',
+  in_progress: 'In Progress',
+  in_review: 'In Review',
+  on_hold: 'On Hold',
+  completed: 'Completed',
+  declined: 'Declined',
+};
+
+export const formatStatusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
 
 export interface AssignmentNotification {
   ticket: TicketDTO;
@@ -16,71 +29,104 @@ export interface AssignmentNotification {
   actorTicketUserId: string;   // whoever performed the assignment
 }
 
-// Every reason push does not happen used to be a bare `return`, so a
-// misconfigured or mis-keyed deployment was indistinguishable from "nobody has
-// subscribed". These warn once per reason — enough to diagnose from the journal,
-// quiet enough not to flood it on a deployment that simply has push turned off.
+export interface StatusChangeNotification {
+  ticket: TicketDTO;
+  oldStatus: string;
+  newStatus: string;
+  actorTicketUserId: string;
+}
+
 const warned = new Set<string>();
 const warnOnce = (key: string, message: string): void => {
   if (warned.has(key)) return;
   warned.add(key);
-  console.warn(`⚠️  Web Push: ${message}`);
+  console.warn(`⚠️  TicketNotify: ${message}`);
 };
 
 export async function notifyTicketAssigned({
   ticket, assigneeTicketUserId, actorTicketUserId,
 }: AssignmentNotification): Promise<void> {
-  if (!isPushConfigured()) {
-    warnOnce('unconfigured', 'skipping notifications — VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set');
-    return;
-  }
   if (!assigneeTicketUserId) return;
   // Self-assignment (incl. the administrator claim flow) needs no notification.
   if (assigneeTicketUserId === actorTicketUserId) return;
 
   const recipient = await resolveB2bIdentity(assigneeTicketUserId);
   if (!recipient) {
-    // A Slack bot, or ticketing staff created natively with no matching B2B
-    // account. Expected for bots; for a person it means the email bridge missed.
     warnOnce(`unbridged:${assigneeTicketUserId}`,
       `no B2B account bridged for ticketing user ${assigneeTicketUserId} — ${ticket.ticketNumber} not notified`);
     return;
   }
 
-  const result = await sendToUser({
+  const actor = await resolveB2bIdentity(actorTicketUserId).catch(() => null);
+  await notify({
     userId: recipient.userId,
-    tenantId: recipient.tenantId,
-    payload: {
-      title: `${ticket.ticketNumber} assigned to you`,
-      body: `${ticket.title}${ticket.projectName ? ` · ${ticket.projectName}` : ''} · ${PRIORITY_LABEL[ticket.priority] ?? ticket.priority}`,
-      // Deep link handled by the ?ticket= param on the ticketing page.
-      url: `/ticketing?ticket=${ticket.id}`,
-      // Re-assigning the same ticket replaces the earlier notification.
-      tag: `ticket-${ticket.id}`,
-      data: { kind: 'ticket-assigned', ticketId: ticket.id, ticketNumber: ticket.ticketNumber },
-    },
+    customerId: recipient.tenantId,
+    kind: 'ticket_assigned',
+    title: `${ticket.ticketNumber} assigned to you`,
+    body: `${ticket.title}${ticket.projectName ? ` · ${ticket.projectName}` : ''} · ${PRIORITY_LABEL[ticket.priority] ?? ticket.priority}`,
+    url: `/ticketing?ticket=${ticket.id}`,
+    ...(actor ? { actorId: actor.userId } : {}),
+    entityId: ticket.id,
   });
-
-  // sendToUser never throws for a per-endpoint failure, so without this a push
-  // service rejecting every device wrote nothing anywhere. A 403 here is the
-  // signature of a VAPID key mismatch — the one failure that looks like success.
-  if (result.failed > 0) {
-    const detail = result.outcomes
-      .filter((o): o is Extract<typeof o, { status: 'error' }> => o.status === 'error')
-      // Host only: the endpoint path is a device capability URL, not for the log.
-      .map((o) => `${new URL(o.endpoint).host} ${o.statusCode ?? '?'} ${o.message}`)
-      .join('; ');
-    console.warn(
-      `⚠️  Web Push: ${result.failed}/${result.total} deliveries failed for ${ticket.ticketNumber} — ${detail}`,
-    );
-  }
 }
 
 // Fire-and-forget wrapper for request paths: never awaited, never throws.
 export function notifyTicketAssignedInBackground(args: AssignmentNotification): void {
-  void notifyTicketAssigned(args).catch((err) =>
+  const scope = getTicketDbScope();
+  void runWithTicketDb(scope, () => notifyTicketAssigned(args)).catch((err) =>
     console.error(
-      `⚠️  Web Push assignment notification failed for ${args.ticket.ticketNumber}:`,
+      `⚠️  Ticket assignment notification failed for ${args.ticket.ticketNumber}:`,
+      err instanceof Error ? err.message : err,
+    ),
+  );
+}
+
+/**
+ * Notify the ticket's reporter, assignee, and watchers when a ticket's status changes.
+ * Deduplicates by main-DB userId and excludes the actor who performed the change.
+ */
+export async function notifyTicketStatusChanged({
+  ticket, oldStatus, newStatus, actorTicketUserId,
+}: StatusChangeNotification): Promise<void> {
+  if (oldStatus === newStatus) return;
+
+  const watchers = await db.listWatchers(ticket.id).catch(() => []);
+  const candidateTicketIds = new Set<string>();
+  if (ticket.reporter?.id) candidateTicketIds.add(ticket.reporter.id);
+  if (ticket.assignee?.id) candidateTicketIds.add(ticket.assignee.id);
+  for (const w of watchers) candidateTicketIds.add(w.id);
+  candidateTicketIds.delete(actorTicketUserId);
+
+  if (candidateTicketIds.size === 0) return;
+
+  const actor = await resolveB2bIdentity(actorTicketUserId).catch(() => null);
+  const seenUserIds = new Set<string>();
+  if (actor) seenUserIds.add(actor.userId);
+
+  const label = STATUS_LABEL[newStatus] ?? newStatus;
+  for (const ticketUserId of candidateTicketIds) {
+    const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
+    if (!recipient || seenUserIds.has(recipient.userId)) continue;
+    seenUserIds.add(recipient.userId);
+
+    await notify({
+      userId: recipient.userId,
+      customerId: recipient.tenantId,
+      kind: 'ticket_status_changed',
+      title: `${ticket.ticketNumber} status → ${label}`,
+      body: ticket.title,
+      url: `/ticketing?ticket=${ticket.id}`,
+      ...(actor ? { actorId: actor.userId } : {}),
+      entityId: ticket.id,
+    });
+  }
+}
+
+export function notifyTicketStatusChangedInBackground(args: StatusChangeNotification): void {
+  const scope = getTicketDbScope();
+  void runWithTicketDb(scope, () => notifyTicketStatusChanged(args)).catch((err) =>
+    console.error(
+      `⚠️  Ticket status notification failed for ${args.ticket.ticketNumber}:`,
       err instanceof Error ? err.message : err,
     ),
   );

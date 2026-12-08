@@ -7,6 +7,7 @@ import CommandMenu from '@/components/ui/CommandMenu';
 import { ToastProvider } from '@/components/ui/Toast';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import SessionEndedProvider from '@/components/ui/SessionEndedDialog';
+import PwaRegistrar from '@/components/PwaRegistrar';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({
@@ -16,6 +17,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <PwaRegistrar />
         <ToastProvider>
           <ConfirmProvider>
             <SessionEndedProvider>
