@@ -1,6 +1,6 @@
 {
   "name": "banihalorb-server",
-  "version": "2.0.0-dev.0",
+  "version": "v-1-12-26",
   "description": "BanihalOrb multi-tenant cybersecurity operations API server",
   "main": "dist/server.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "db:generate": "prisma generate && prisma generate --schema prisma/chat.prisma && prisma generate --schema prisma/ticketing.prisma && prisma generate --schema prisma/ticket.prisma",
     "db:provision": "bash db/provision.sh",
     "db:verify": "tsx db/verify.ts",
-    "db:push": "echo 'db:push is deprecated and can wipe data \u2014 use db:provision (idempotent SQL DDL)' && npm run db:provision",
+    "db:push": "echo 'db:push is deprecated and can wipe data — use db:provision (idempotent SQL DDL)' && npm run db:provision",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
