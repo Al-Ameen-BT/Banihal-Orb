@@ -154,7 +154,7 @@ function Bell({ label, emptyText, storageKey, queryKey, accent = 'brand', fetchI
         <AnimatePresence>
           {open && (
             <motion.div initial={{ opacity: 0, y: 4, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }}
-              transition={{ duration: 0.15 }} className="absolute bottom-10 left-0 w-72 card shadow-card-hover z-50 overflow-hidden">
+              transition={{ duration: 0.15 }} className="absolute bottom-10 left-0 w-[min(18rem,calc(100vw-2rem))] card shadow-card-hover z-50 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
                 <p className="text-xs font-semibold text-slate-900">{label}</p>
                 {unread.length > 0 && (
@@ -196,7 +196,7 @@ function Bell({ label, emptyText, storageKey, queryKey, accent = 'brand', fetchI
       </div>
 
       {/* Toasts */}
-      <div className="fixed top-4 right-4 z-[100] space-y-2 w-80 pointer-events-none">
+      <div className="fixed top-4 right-4 z-[100] space-y-2 w-[min(20rem,calc(100vw-2rem))] pointer-events-none">
         <AnimatePresence>
           {toasts.map((i) => (
             <motion.div key={i.id} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 60 }} transition={{ duration: 0.25 }}
