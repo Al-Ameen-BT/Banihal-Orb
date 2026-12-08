@@ -241,83 +241,83 @@ function describeUpdate(u: TicketUpdateAlert): string {
   return 'Updated';
 }
 
+function mapDurableNotifications(rows: NotificationDTO[]): NotifItem[] {
+  // Only unread ones belong in a bell; read state is authoritative here,
+  // unlike the watermark feeds where "seen" is browser-local.
+  return rows.filter((n) => !n.readAt).map((n) => ({
+    id: n.id,
+    title: n.title,
+    ...(n.body ? { subtitle: n.body } : {}),
+    tone: 'bg-brand',
+    ...(n.url ? { href: n.url } : {}),
+    durable: true,
+  }));
+}
+
+async function fetchWithDurableFeed(
+  since: string,
+  fetchLegacy: (since: string) => Promise<{ items: NotifItem[]; now: string }>,
+): Promise<{ items: NotifItem[]; now: string }> {
+  // Settled, not all: one feed failing must not blank the other.
+  const [notifRes, legacyRes] = await Promise.allSettled([
+    notificationsApi.list({ limit: 25 }),
+    fetchLegacy(since),
+  ]);
+
+  const items: NotifItem[] = [];
+  if (notifRes.status === 'fulfilled') {
+    const { items: rows } = notifRes.value.data as { items: NotificationDTO[]; unreadCount: number };
+    items.push(...mapDurableNotifications(rows));
+  }
+  if (legacyRes.status === 'fulfilled') {
+    items.push(...legacyRes.value.items);
+    return { items, now: legacyRes.value.now };
+  }
+  return { items, now: since };
+}
+
 // ─── Role wrappers ─────────────────────────────────────────────────────────────
-// USER (and everyone): updates on the tickets they raised.
+// USER (and everyone): durable notifications + updates on the tickets they raised.
 export function UserNotifications() {
   return (
     <Bell label="My ticket updates" emptyText="No updates on your tickets." storageKey="notif-user-since" queryKey={['notif', 'user']}
-      fetchItems={async (since) => {
-        const { data } = await ticketingApi.myUpdates(since);
+      fetchItems={(since) => fetchWithDurableFeed(since, async (s) => {
+        const { data } = await ticketingApi.myUpdates(s);
         const res = data as { updates: TicketUpdateAlert[]; now: string };
-        return { now: res.now, items: res.updates.map((u) => ({ id: u.id, title: `${u.ticketNumber} ${u.title}`, subtitle: describeUpdate(u), tone: 'bg-cyan-500', href: '/ticketing' })) };
-      }} />
+        return { now: res.now, items: res.updates.map((u) => ({ id: u.id, title: `${u.ticketNumber} ${u.title}`, subtitle: describeUpdate(u), tone: 'bg-cyan-500', href: `/ticketing?ticket=${u.ticketId}` })) };
+      })} />
   );
 }
 
-// ORG_ADMIN: new tickets raised in their org (b2b_ticket).
+// ORG_ADMIN: durable notifications (pending org-admin, mentions, status updates) + new tickets in their org.
 export function OrgNotifications() {
   return (
-    <Bell label="New tickets" emptyText="No new tickets." storageKey="notif-org-since" queryKey={['notif', 'org']}
-      fetchItems={async (since) => {
-        const { data } = await ticketingApi.getAlerts(since);
+    <Bell label="Notifications" emptyText="Nothing new." storageKey="notif-org-since" queryKey={['notif', 'org']}
+      fetchItems={(since) => fetchWithDurableFeed(since, async (s) => {
+        const { data } = await ticketingApi.getAlerts(s);
         const res = data as { tickets: TicketDTO[]; now: string };
-        return { now: res.now, items: res.tickets.map((t) => ({ id: t.id, title: `${t.ticketNumber} ${t.title}`, subtitle: `${t.reporter?.name ?? 'Unknown'} · ${t.type}`, tone: priorityDot[t.priority], href: '/ticketing?tab=tickets' })) };
-      }} />
+        return { now: res.now, items: res.tickets.map((t) => ({ id: t.id, title: `${t.ticketNumber} ${t.title}`, subtitle: `${t.reporter?.name ?? 'Unknown'} · ${t.type}`, tone: priorityDot[t.priority], href: `/ticketing?ticket=${t.id}` })) };
+      })} />
   );
 }
 
-// ADMINISTRATOR: two feeds in one bell.
-//
-//  - DURABLE notifications (@mentions today) — real rows with server-side read
-//    state. These survive a reload, which the watermark feeds do not.
-//  - ESCALATIONS — the original since-watermark feed, unchanged.
-//
-// Mixing the two models is a deliberate, temporary compromise: it avoids a second
-// bell in the sidebar while the older feeds are still watermark-based. They can be
-// migrated onto Notification rows later without touching this component, because
-// `kind` already distinguishes them.
+// ADMINISTRATOR: durable notifications + escalated tickets in the admin store.
 export function AdminNotifications() {
   return (
     <Bell label="Notifications" emptyText="Nothing new." storageKey="notif-admin-since" queryKey={['notif', 'admin']} accent="rose"
-      fetchItems={async (since) => {
-        // Settled, not all: one feed failing must not blank the other. `retry:false`
-        // on the query means a rejection here would otherwise empty the whole bell.
-        const [notifRes, escRes] = await Promise.allSettled([
-          notificationsApi.list({ limit: 25 }),
-          ticketingApi.adminEscalationAlerts(since),
-        ]);
-
-        const items: NotifItem[] = [];
-
-        if (notifRes.status === 'fulfilled') {
-          const { items: rows } = notifRes.value.data as { items: NotificationDTO[]; unreadCount: number };
-          // Only unread ones belong in a bell; read state is authoritative here,
-          // unlike the watermark feeds where "seen" is browser-local.
-          items.push(...rows.filter((n) => !n.readAt).map((n) => ({
-            id: n.id,
-            title: n.title,
-            ...(n.body ? { subtitle: n.body } : {}),
-            tone: 'bg-brand',
-            ...(n.url ? { href: n.url } : {}),
-            durable: true,
-          })));
-        }
-
-        if (escRes.status === 'fulfilled') {
-          const res = escRes.value.data as { tickets: TicketDTO[]; now: string };
-          items.push(...res.tickets.map((t) => ({
+      fetchItems={(since) => fetchWithDurableFeed(since, async (s) => {
+        const { data } = await ticketingApi.adminEscalationAlerts(s);
+        const res = data as { tickets: TicketDTO[]; now: string };
+        return {
+          now: res.now,
+          items: res.tickets.map((t) => ({
             id: t.id,
             title: `${t.ticketNumber} ${t.title}`,
             subtitle: `${t.customer?.name ?? t.projectName ?? 'client'} · ${t.assignee ? `→ ${t.assignee.name}` : t.priority}`,
             tone: priorityDot[t.priority] ?? 'bg-slate-400',
-            href: '/ticketing?tab=tickets',
-          })));
-          return { items, now: res.now };
-        }
-
-        // Escalations failed: keep the mentions, and do NOT advance the watermark,
-        // so the escalations missed this tick are still picked up on the next one.
-        return { items, now: since };
-      }} />
+            href: `/ticketing?ticket=${t.id}`,
+          })),
+        };
+      })} />
   );
 }

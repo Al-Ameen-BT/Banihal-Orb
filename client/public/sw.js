@@ -107,10 +107,10 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 
-    // 1) Same path already open → just focus it.
+    // 1) Same path + query already open → just focus it.
     for (const client of windows) {
       const url = new URL(client.url);
-      if (url.origin === targetUrl.origin && url.pathname === targetUrl.pathname && 'focus' in client) {
+      if (url.origin === targetUrl.origin && url.pathname + url.search === targetUrl.pathname + targetUrl.search && 'focus' in client) {
         return client.focus();
       }
     }

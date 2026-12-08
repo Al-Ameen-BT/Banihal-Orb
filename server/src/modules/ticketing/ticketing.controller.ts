@@ -231,6 +231,9 @@ export async function updateTicket(req: Request, res: Response, next: NextFuncti
     if (!core) throw notFound('Ticket');
     await assertCanEditTicket(req, core);
     const ticket = await service.updateTicket(me.id, req.params['id']!, input);
+    if (input.status !== undefined && input.status !== core.status) {
+      emitDecisionWebhookNext(ticket, req.user.customerId);
+    }
     await auditTicket(req, 'TICKET_UPDATED', ticket, { fields: Object.keys(input) });
     res.json(ticket);
   } catch (err) { next(err); }
