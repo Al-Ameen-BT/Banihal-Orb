@@ -32,6 +32,8 @@ DO $$ BEGIN CREATE TYPE "SlackBotWorkerMode"   AS ENUM ('SLACK_THIN','SQUID_BOT'
 DO $$ BEGIN CREATE TYPE "SquidBotCommandStatus" AS ENUM ('PENDING','DISPATCHED','ACKED','FAILED','TIMED_OUT'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "SquidBotCommandType"  AS ENUM ('ALLOW','DENY','EXTEND','FULL_NET','LOCK_NET'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- Ensure the enum exists on fresh/older databases before adding 'DISPATCHED'.
+DO $$ BEGIN CREATE TYPE "SquidChangeStatus" AS ENUM ('PENDING_APPROVAL','APPROVED','DISPATCHED','REJECTED','APPLIED','FAILED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- New status value for the existing enum. ADD VALUE is idempotent and runs
 -- outside any transaction here (provision.sh applies each file statement-wise).
 ALTER TYPE "SquidChangeStatus" ADD VALUE IF NOT EXISTS 'DISPATCHED';
