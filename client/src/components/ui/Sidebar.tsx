@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,11 +35,12 @@ const roleConfig: Record<string, { label: string; badge: string; avatar: string 
   ADMINISTRATOR: { label: 'Administrator', badge: 'text-rose-700 bg-rose-50',      avatar: 'from-rose-500 to-rose-700' },
 };
 
-function NavItem({ href, label, icon, active }: { href: string; label: string; icon: string; active: boolean }) {
+function NavItem({ href, label, icon, active, onClick }: { href: string; label: string; icon: string; active: boolean; onClick?: () => void }) {
   return (
     <Link
       href={href}
-      className={`group relative flex items-center gap-3 mx-2 px-3 py-2 rounded-lg text-sm transition-colors duration-150
+      onClick={onClick}
+      className={`group relative flex items-center gap-3 mx-2 px-3 py-2.5 lg:py-2 rounded-lg text-sm transition-colors duration-150
         ${active
           ? 'bg-brand-50 text-brand-700 font-semibold'
           : 'text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900'}`}
@@ -64,6 +66,12 @@ function SectionDivider({ label }: { label: string }) {
 export default function Sidebar() {
   const { user, logout, can } = useAuth();
   const path = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close mobile drawer automatically after navigating.
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [path]);
 
   // Customer-side items still key off the role — USER / ORG_ADMIN hold no
   // permissions by design. Platform items key off the permission that gates the
@@ -91,63 +99,73 @@ export default function Sidebar() {
   // USER / ORG_ADMIN keep their existing slate / violet.
   const staffBadge = isStaff ? roleBadgeFor(user?.platformRole) : null;
 
-  return (
-    <aside className="relative w-60 flex-shrink-0 h-screen flex flex-col bg-white border-r border-slate-200">
+  const renderSidebarBody = (onNavigate?: () => void) => (
+    <>
       {/* Brand mark */}
-      <div className="px-5 py-5 border-b border-slate-100">
-        <div className="flex items-center gap-3">
+      <div className="px-5 py-5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="relative w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shadow-sm bg-slate-50 border border-slate-100 flex-shrink-0">
             <Image src="/Alert.png" alt="" fill sizes="40px" className="object-cover" />
           </div>
           <div className="flex-1 min-w-0 flex items-center">
-            <BrandLogo height={36} />
+            <BrandLogo height={32} />
           </div>
         </div>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={onNavigate}
+            aria-label="Close navigation menu"
+            className="lg:hidden flex items-center justify-center w-9 h-9 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer flex-shrink-0"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-2 space-y-0.5">
         <SectionDivider label="Workspace" />
-        <NavItem href="/dashboard" label="Dashboard" icon={icons.dashboard} active={path === '/dashboard'} />
-        <NavItem href="/ticketing" label="Ticketing" icon={icons.ticketing} active={path === '/ticketing'} />
+        <NavItem href="/dashboard" label="Dashboard" icon={icons.dashboard} active={path === '/dashboard'} onClick={onNavigate} />
+        <NavItem href="/ticketing" label="Ticketing" icon={icons.ticketing} active={path === '/ticketing'} onClick={onNavigate} />
         {(!isStaff || can('nav.chat')) && (
-          <NavItem href="/chat" label="Assistant" icon={icons.chat} active={path === '/chat'} />
+          <NavItem href="/chat" label="Assistant" icon={icons.chat} active={path === '/chat'} onClick={onNavigate} />
         )}
         {(!isStaff || can('credentials.view')) && (
-          <NavItem href="/credentials" label="Credentials" icon={icons.key} active={path === '/credentials'} />
+          <NavItem href="/credentials" label="Credentials" icon={icons.key} active={path === '/credentials'} onClick={onNavigate} />
         )}
-        {showServices && <NavItem href="/services" label="Services" icon={icons.services} active={path === '/services'} />}
+        {showServices && <NavItem href="/services" label="Services" icon={icons.services} active={path === '/services'} onClick={onNavigate} />}
         {(isOrgAdmin || (isStaff && can('squid.view'))) && (
-          <>
-            <NavItem
-              href="/squid"
-              label="Proxy connections"
-              icon={icons.squid}
-              active={path === '/squid' || (path.startsWith('/squid/') && path.split('/').length < 3)}
-            />
-
-          </>
+          <NavItem
+            href="/squid"
+            label="Proxy connections"
+            icon={icons.squid}
+            active={path === '/squid' || (path.startsWith('/squid/') && path.split('/').length < 3)}
+            onClick={onNavigate}
+          />
         )}
-        {showUsers && <NavItem href="/users" label="Users" icon={icons.users} active={path === '/users'} />}
+        {showUsers && <NavItem href="/users" label="Users" icon={icons.users} active={path === '/users'} onClick={onNavigate} />}
 
         {showPlatform && (
           <>
             <SectionDivider label="Platform" />
-            {platform.controlPlane && <NavItem href="/saas-admin" label="Control Plane" icon={icons.saas} active={path === '/saas-admin'} />}
-            {platform.pendingOrgs && <NavItem href="/saas-admin/pending" label="Pending Orgs" icon={icons.pending} active={path === '/saas-admin/pending'} />}
-            {platform.clients && <NavItem href="/clients" label="Clients" icon={icons.clients} active={path === '/clients'} />}
-            {platform.customerServices && <NavItem href="/saas-admin/services" label="Customer Services" icon={icons.services} active={path === '/saas-admin/services'} />}
-            {platform.catalog && <NavItem href="/saas-admin/catalog" label="Service Catalog" icon={icons.catalog} active={path === '/saas-admin/catalog'} />}
-            {platform.bots && <NavItem href="/saas-admin/bots" label="Slack Bots" icon={icons.bots} active={path === '/saas-admin/bots'} />}
+            {platform.controlPlane && <NavItem href="/saas-admin" label="Control Plane" icon={icons.saas} active={path === '/saas-admin'} onClick={onNavigate} />}
+            {platform.pendingOrgs && <NavItem href="/saas-admin/pending" label="Pending Orgs" icon={icons.pending} active={path === '/saas-admin/pending'} onClick={onNavigate} />}
+            {platform.clients && <NavItem href="/clients" label="Clients" icon={icons.clients} active={path === '/clients'} onClick={onNavigate} />}
+            {platform.customerServices && <NavItem href="/saas-admin/services" label="Customer Services" icon={icons.services} active={path === '/saas-admin/services'} onClick={onNavigate} />}
+            {platform.catalog && <NavItem href="/saas-admin/catalog" label="Service Catalog" icon={icons.catalog} active={path === '/saas-admin/catalog'} onClick={onNavigate} />}
+            {platform.bots && <NavItem href="/saas-admin/bots" label="Slack Bots" icon={icons.bots} active={path === '/saas-admin/bots'} onClick={onNavigate} />}
 
-            {platform.externalApi && <NavItem href="/saas-admin/api-keys" label="External API" icon={icons.key} active={path === '/saas-admin/api-keys'} />}
-            {platform.systemActivity && <NavItem href="/system-activity" label="System Activity" icon={icons.activity} active={path === '/system-activity'} />}
-            {platform.systemLogs && <NavItem href="/system-logs" label="System Logs" icon={icons.logs} active={path === '/system-logs'} />}
+            {platform.externalApi && <NavItem href="/saas-admin/api-keys" label="External API" icon={icons.key} active={path === '/saas-admin/api-keys'} onClick={onNavigate} />}
+            {platform.systemActivity && <NavItem href="/system-activity" label="System Activity" icon={icons.activity} active={path === '/system-activity'} onClick={onNavigate} />}
+            {platform.systemLogs && <NavItem href="/system-logs" label="System Logs" icon={icons.logs} active={path === '/system-logs'} onClick={onNavigate} />}
           </>
         )}
 
         <SectionDivider label="Account" />
-        <NavItem href="/profile" label="My Profile" icon={icons.profile} active={path === '/profile'} />
+        <NavItem href="/profile" label="My Profile" icon={icons.profile} active={path === '/profile'} onClick={onNavigate} />
       </nav>
 
       {/* User identity + controls */}
@@ -191,6 +209,42 @@ export default function Sidebar() {
         </button>
         <p className="px-3 text-xs text-slate-500" aria-label="Application version">Version {process.env.NEXT_PUBLIC_PRODUCT_VERSION}</p>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex relative w-60 flex-shrink-0 h-screen flex-col bg-white border-r border-slate-200">
+        {renderSidebarBody()}
+      </aside>
+
+      {/* Mobile floating menu trigger */}
+      <button
+        type="button"
+        onClick={() => setMobileOpen(true)}
+        aria-label="Open navigation menu"
+        className="lg:hidden fixed bottom-4 left-4 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg ring-1 ring-white/15 active:scale-95 transition-transform cursor-pointer"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+        </svg>
+        Menu
+      </button>
+
+      {/* Mobile slide-over drawer */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-64 max-w-[85vw] h-full flex flex-col bg-white border-r border-slate-200 shadow-2xl">
+            {renderSidebarBody(() => setMobileOpen(false))}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

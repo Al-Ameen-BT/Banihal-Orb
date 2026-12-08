@@ -197,7 +197,7 @@ function ChatPageInner() {
         <Sidebar />
         <main className="flex-1 flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="px-8 pt-8 pb-4 flex-shrink-0">
+          <div className="px-4 sm:px-8 pt-6 sm:pt-8 pb-4 flex-shrink-0">
             <div className="max-w-[1600px] mx-auto w-full">
               <PageHeader eyebrow="AI Assistant" title="BanihalOrb Assistant" icon={icons.chat}
                 subtitle={resumeId
@@ -207,7 +207,7 @@ function ChatPageInner() {
           </div>
 
           {/* History rail + chatbot fill the remaining height */}
-          <div className="flex-1 overflow-hidden px-8 pb-8">
+          <div className="flex-1 overflow-hidden px-4 sm:px-8 pb-20 lg:pb-8">
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
