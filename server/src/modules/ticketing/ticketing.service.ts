@@ -5,8 +5,8 @@ import { nextTicketNumber } from './utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './services/numberFormat';
 import { getNextAssignee, withLastAssigned } from './utils/roundRobin';
 import { pausePatch } from './services/slaService';
-import { notifyTicketAssignedInBackground } from './services/ticketNotify';
-import { mirrorComment, mirrorFields, mirrorInBackground } from './services/escalationMirror';
+import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground } from './services/ticketNotify';
+import { mirrorComment, mirrorFields, mirrorStatusUpdate, mirrorInBackground } from './services/escalationMirror';
 import { isBreached } from './services/dashboardAggregate';
 import { prisma } from '../../config/database';
 import { getTicketDb, getTicketDbScope } from '../../config/ticketDatabase';
@@ -246,6 +246,11 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
   if (reassigned && input.assigneeId) {
     notifyTicketAssignedInBackground({ ticket, assigneeTicketUserId: input.assigneeId, actorTicketUserId: actorId });
   }
+  if (input.status !== undefined && input.status !== current.status) {
+    const newStatus = input.status;
+    notifyTicketStatusChangedInBackground({ ticket, oldStatus: current.status, newStatus, actorTicketUserId: actorId });
+    mirrorInBackground(() => mirrorStatusUpdate(id, actorId, current.status, newStatus));
+  }
   return ticket;
 }
 
@@ -272,6 +277,8 @@ export async function approveTicket(ticketId: string, actorTicketUserId: string)
   const ticket = await db.getTicketById(ticketId);
   if (!ticket) throw notFound('Ticket');
   await executeOnTicketApproved(ticket);
+  notifyTicketStatusChangedInBackground({ ticket, oldStatus: 'todo', newStatus: 'in_progress', actorTicketUserId });
+  mirrorInBackground(() => mirrorStatusUpdate(ticketId, actorTicketUserId, 'todo', 'in_progress'));
   return ticket;
 }
 
@@ -289,7 +296,10 @@ export async function declineTicket(ticketId: string, actorTicketUserId: string,
   );
   if (reason) await db.createComment(ticketId, actorTicketUserId, `Decline reason: ${reason}`);
   await db.writeActivity({ type: 'status_changed', ticketId, userId: actorTicketUserId, field: 'status', oldValue: 'todo', newValue: 'declined' });
-  return (await db.getTicketById(ticketId))!;
+  const ticket = (await db.getTicketById(ticketId))!;
+  notifyTicketStatusChangedInBackground({ ticket, oldStatus: 'todo', newStatus: 'declined', actorTicketUserId });
+  mirrorInBackground(() => mirrorStatusUpdate(ticketId, actorTicketUserId, 'todo', 'declined'));
+  return ticket;
 }
 
 // ─── Projects ──────────────────────────────────────────────────────────────────
