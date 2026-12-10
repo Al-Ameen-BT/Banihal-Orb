@@ -7,8 +7,7 @@ import { motion } from 'framer-motion';
 import { authApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import GlowButton from '@/components/ui/GlowButton';
-import AmbientBackdrop from '@/components/ui/AmbientBackdrop';
-import BrandLogo from '@/components/ui/BrandLogo';
+import AuthShell from '@/components/auth/AuthShell';
 
 type Phase = 'working' | 'done' | 'approval' | 'failed';
 const errMsg = (err: unknown, fallback: string): string =>
@@ -266,24 +265,14 @@ function VerifyEmail() {
 
 export default function VerifyEmailPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center px-6">
-      <AmbientBackdrop />
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="w-full max-w-[380px]"
-      >
-        <div className="mb-8 text-center">
-          <div className="flex justify-center mb-6"><BrandLogo height={48} /></div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-1 tracking-tight">Confirm your email</h1>
-          <p className="text-sm text-slate-500">One step to activate your account.</p>
-        </div>
-
-        <Suspense fallback={<div className="card p-6 text-center text-sm text-slate-500">Loading…</div>}>
-          <VerifyEmail />
-        </Suspense>
-      </motion.div>
-    </div>
+    <AuthShell
+      variant="recovery"
+      title="Confirm your email"
+      subtitle="One step to activate your account."
+    >
+      <Suspense fallback={<div className="card p-6 text-center text-sm text-slate-500">Loading…</div>}>
+        <VerifyEmail />
+      </Suspense>
+    </AuthShell>
   );
 }

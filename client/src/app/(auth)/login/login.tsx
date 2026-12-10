@@ -8,8 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authApi } from '@/lib/api';
 import { LoginSchema } from '@/lib/schemas';
 import GlowButton from '@/components/ui/GlowButton';
-import AmbientBackdrop from '@/components/ui/AmbientBackdrop';
-import BrandLogo from '@/components/ui/BrandLogo';
+import AuthShell from '@/components/auth/AuthShell';
 
 const RESEND_COOLDOWN = 30;
 
@@ -184,28 +183,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6">
-      <AmbientBackdrop />
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="w-full max-w-[380px]"
-      >
-        {/* Brand */}
-        <div className="mb-8 text-center">
-          <div className="flex justify-center mb-6">
-            <BrandLogo height={48} />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-1 tracking-tight">
-            {phase === 'credentials' ? 'Welcome back' : 'Check your email'}
-          </h1>
-          <p className="text-sm text-slate-500">
-            {phase === 'credentials' ? 'Sign in to your console' : `Enter the code we sent to ${maskedEmail}`}
-          </p>
-        </div>
-
-        <div className="card p-6">
+    <AuthShell
+      variant="login"
+      title={phase === 'credentials' ? 'Welcome back' : 'Check your email'}
+      subtitle={phase === 'credentials' ? 'Sign in to your console' : `Enter the code we sent to ${maskedEmail}`}
+    >
+      <div className="card p-6">
           {/* Shared alerts */}
           {serverError && (
             <motion.div
@@ -334,7 +317,6 @@ export default function LoginPage() {
           <Link href="/terms" className="font-medium text-slate-500 hover:text-brand transition-colors">Terms</Link>{' '}and{' '}
           <Link href="/privacy" className="font-medium text-slate-500 hover:text-brand transition-colors">Privacy Policy</Link>.
         </p>
-      </motion.div>
-    </div>
+    </AuthShell>
   );
 }
