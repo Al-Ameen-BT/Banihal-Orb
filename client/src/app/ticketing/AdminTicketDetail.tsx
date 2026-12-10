@@ -146,9 +146,9 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 max-h-[75vh] overflow-y-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-3 max-h-[82dvh] sm:max-h-[75vh] overflow-y-auto">
             {/* Main */}
-            <div className="lg:col-span-2 p-6 space-y-6 lg:border-r border-slate-100">
+            <div className="lg:col-span-2 p-4 sm:p-6 space-y-6 lg:border-r border-slate-100">
               <div>
                 <p className="eyebrow mb-1.5">Description</p>
                 <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{ticket.description}</p>

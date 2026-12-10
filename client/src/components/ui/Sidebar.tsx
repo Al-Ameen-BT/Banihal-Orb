@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { roleBadgeFor } from '@/lib/display';
 import { UserNotifications, OrgNotifications, AdminNotifications } from './NotificationBell';
@@ -212,6 +213,15 @@ export default function Sidebar() {
     </>
   );
 
+  const showChatTab = (!isStaff && hasFeature('chat')) || (isStaff && can('nav.chat'));
+  const mobileTabs = [
+    { href: '/ticketing', label: 'Tickets', icon: icons.ticketing, active: path.startsWith('/ticketing') },
+    { href: '/dashboard', label: 'Dashboard', icon: icons.dashboard, active: path === '/dashboard' || path.startsWith('/dashboard/') },
+    showChatTab
+      ? { href: '/chat', label: 'Assistant', icon: icons.chat, active: path.startsWith('/chat') }
+      : { href: '/profile', label: 'Profile', icon: icons.profile, active: path.startsWith('/profile') },
+  ];
+
   return (
     <>
       {/* Desktop sidebar */}
@@ -219,32 +229,75 @@ export default function Sidebar() {
         {renderSidebarBody()}
       </aside>
 
-      {/* Mobile floating menu trigger */}
-      <button
-        type="button"
-        onClick={() => setMobileOpen(true)}
-        aria-label="Open navigation menu"
-        className="lg:hidden fixed bottom-4 left-4 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg ring-1 ring-white/15 active:scale-95 transition-transform cursor-pointer"
+      {/* Mobile PWA bottom navigation bar (Ticketing-first) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.08)] pb-[env(safe-area-inset-bottom)]"
       >
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-        </svg>
-        Menu
-      </button>
+        <div className="grid grid-cols-4 items-center px-2 py-1">
+          {mobileTabs.map((t) => (
+            <Link
+              key={t.href}
+              href={t.href}
+              className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] rounded-xl text-[11px] font-semibold transition-transform active:scale-95 ${
+                t.active ? 'text-brand' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {t.active && (
+                <motion.span
+                  layoutId="mobile-tab-indicator"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-x-3 top-1 bottom-1 rounded-xl bg-brand-50/90 -z-10"
+                />
+              )}
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={t.active ? 2 : 1.7} d={t.icon} />
+              </svg>
+              <span>{t.label}</span>
+            </Link>
+          ))}
 
-      {/* Mobile slide-over drawer */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
-            onClick={() => setMobileOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 max-w-[85vw] h-full flex flex-col bg-white border-r border-slate-200 shadow-2xl">
-            {renderSidebarBody(() => setMobileOpen(false))}
-          </aside>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open full navigation menu"
+            className={`relative flex flex-col items-center justify-center gap-1 min-h-[52px] rounded-xl text-[11px] font-semibold transition-transform active:scale-95 cursor-pointer ${
+              mobileOpen ? 'text-brand' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+            </svg>
+            <span>More</span>
+          </button>
         </div>
-      )}
+      </nav>
+
+      {/* Mobile animated slide-over drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="lg:hidden fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+              onClick={() => setMobileOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="relative z-10 w-64 max-w-[85vw] h-full flex flex-col bg-white border-r border-slate-200 shadow-2xl"
+            >
+              {renderSidebarBody(() => setMobileOpen(false))}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
