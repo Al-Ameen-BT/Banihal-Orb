@@ -17,13 +17,23 @@ interface RoleGuardProps {
    * on pages whose allowedRoles is ADMINISTRATOR-only.
    */
   permission?: string;
+  /** Platform-only permission checked only when user.role === 'ADMINISTRATOR'. */
+  platformPermission?: string;
+  /** Org-level toggleable feature checked when user.role !== 'ADMINISTRATOR'. */
+  feature?: 'squid' | 'credentials' | 'chat' | 'services';
   children: React.ReactNode;
 }
 
-export default function RoleGuard({ allowedRoles, permission, children }: RoleGuardProps) {
-  const { user, loading, can } = useAuth();
+export default function RoleGuard({ allowedRoles, permission, platformPermission, feature, children }: RoleGuardProps) {
+  const { user, loading, can, hasFeature } = useAuth();
   const router = useRouter();
-  const allowed = !!user && allowedRoles.includes(user.role) && (!permission || can(permission));
+  const isStaff = user?.role === 'ADMINISTRATOR';
+  const allowed =
+    !!user &&
+    allowedRoles.includes(user.role) &&
+    (!permission || can(permission)) &&
+    (!platformPermission || !isStaff || can(platformPermission)) &&
+    (!feature || isStaff || hasFeature(feature));
 
   useEffect(() => {
     if (!loading) {

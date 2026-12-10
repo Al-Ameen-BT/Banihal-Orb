@@ -90,6 +90,12 @@ router.patch('/flags/:key', requirePermission('orgs.manage'), saasAdminControlle
 router.get('/ticket-number-format', requirePermission('tickets.view'), saasAdminController.getTicketNumberFormat);
 router.put('/ticket-number-format', requirePermission('tickets.write'), saasAdminController.updateTicketNumberFormat);
 
+// Organization SLAs (stored in the shared client ticket store b2b_ticket).
+router.get('/slas', requirePermission('tickets.view'), saasAdminController.listOrgSlas);
+router.post('/slas', requirePermission('tickets.write'), saasAdminController.createOrgSla);
+router.patch('/slas/:id', requirePermission('tickets.write'), saasAdminController.updateOrgSla);
+router.delete('/slas/:id', requirePermission('tickets.write'), saasAdminController.deleteOrgSla);
+
 // Audit surfaces + staff directory ("Audit log, logins & staff directory").
 router.get('/activity', requirePermission('platform_audit.view'), saasAdminController.getSadminActivity);
 router.get('/system-activity', requirePermission('system_activity.view'), saasAdminController.getSystemActivity);

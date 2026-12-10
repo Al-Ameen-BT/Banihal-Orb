@@ -22,6 +22,9 @@ import * as orgDeletion from './orgDeletion.service';
 import * as orgApproval from '../auth/orgApproval.service';
 import { cached, cacheKey, TTL } from '../../lib/cache';
 import { getTicketNumberFormat as readTicketNumberFormat } from '../ticketing/services/numberFormat';
+import { runWithTicketDb } from '../../config/ticketDatabase';
+import * as ticketingService from '../ticketing/ticketing.service';
+import { CreateSlaSchema } from '../ticketing/ticketing.schema';
 
 export async function getTicketNumberFormat(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -442,5 +445,36 @@ export async function deletePlatformRole(req: Request, res: Response, next: Next
   try {
     await platformRoles.deleteRole(req.params['id']!, actorOf(req));
     res.status(200).json({ success: true });
+  } catch (err) { next(err); }
+}
+
+// ─── Organization SLAs (b2b_ticket) ───────────────────────────────────────────
+export async function listOrgSlas(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const slas = await runWithTicketDb('default', () => ticketingService.listSlas());
+    res.json({ slas });
+  } catch (err) { next(err); }
+}
+
+export async function createOrgSla(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = CreateSlaSchema.parse(req.body);
+    const sla = await runWithTicketDb('default', () => ticketingService.createSla(input));
+    res.status(201).json(sla);
+  } catch (err) { next(err); }
+}
+
+export async function updateOrgSla(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const input = CreateSlaSchema.partial().parse(req.body);
+    const sla = await runWithTicketDb('default', () => ticketingService.updateSla(req.params['id']!, input));
+    res.json(sla);
+  } catch (err) { next(err); }
+}
+
+export async function deleteOrgSla(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    await runWithTicketDb('default', () => ticketingService.deleteSla(req.params['id']!));
+    res.status(204).end();
   } catch (err) { next(err); }
 }
