@@ -30,7 +30,7 @@ const userSelect = {
 export async function getMe(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { ...userSelect, platformRoleId: true },
+    select: { ...userSelect, platformRoleId: true, customer: { select: { disabledFeatures: true } } },
   });
   if (!user) throw Object.assign(new Error('User not found'), { status: 404, code: 'NOT_FOUND' });
 
@@ -38,9 +38,10 @@ export async function getMe(userId: string) {
   // `administration` arrives as the full key list and the browser needs no
   // special case. Empty for customer accounts — the client's can() is a UX
   // affordance; every route is independently enforced server-side.
-  const { platformRoleId, ...rest } = user;
+  const { platformRoleId, customer, ...rest } = user;
   const permissions = user.role === 'ADMINISTRATOR' ? [...(await permissionsFor(platformRoleId))] : [];
-  return { ...rest, permissions };
+  const disabledFeatures = user.role === 'ADMINISTRATOR' ? [] : (customer?.disabledFeatures ?? []);
+  return { ...rest, permissions, disabledFeatures };
 }
 
 /**

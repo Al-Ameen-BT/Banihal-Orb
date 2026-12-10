@@ -233,7 +233,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
                     <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
                     </svg>
-                    Escalated to a platform administrator
+                    Escalated to Banihal Technologies
                   </div>
                 ) : ticket.status === 'completed' ? null : (
                   <div className="rounded-xl bg-white ring-1 ring-slate-200/70 p-3.5 space-y-2">

@@ -51,6 +51,11 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
   const timeFields = { status: row.status, createdAt: row.createdAt, pausedTime: row.pausedTime, totalPausedTime: row.totalPausedTime };
   const resolutionSla = evaluateSla(timeFields, row.SLAs ? { resolutionTime: row.SLAs.resolutionTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null);
   const responseSla = evaluateResponseSla(timeFields, row.SLAs ? { responseTime: row.SLAs.responseTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null);
+  const CONTACT_EMAIL_PREFIX = 'contact-email:';
+  const CONTACT_PHONE_PREFIX = 'contact-phone:';
+  const emailLabel = row.labels.find((l) => l.startsWith(CONTACT_EMAIL_PREFIX));
+  const phoneLabel = row.labels.find((l) => l.startsWith(CONTACT_PHONE_PREFIX));
+  const visibleLabels = row.labels.filter((l) => !l.startsWith(CONTACT_EMAIL_PREFIX) && !l.startsWith(CONTACT_PHONE_PREFIX));
   return {
     id: row.id,
     ticketNumber: row.ticketNumber,
@@ -66,8 +71,10 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
     customer: row.Customers ? { id: row.Customers.id, name: row.Customers.name, email: row.Customers.email, contactPerson: row.Customers.contactPerson } : null,
     storyPoints: row.storyPoints,
     dueDate: row.dueDate ? row.dueDate.toISOString() : null,
-    labels: row.labels,
+    labels: visibleLabels,
     branch: row.branch,
+    optionalContactEmail: emailLabel ? emailLabel.slice(CONTACT_EMAIL_PREFIX.length) : null,
+    optionalContactPhone: phoneLabel ? phoneLabel.slice(CONTACT_PHONE_PREFIX.length) : null,
     onSiteSupportRequired: row.onSiteSupportRequired,
     reasonForDelay: row.reasonForDelay,
     resolvedMethods: row.resolvedMethods,

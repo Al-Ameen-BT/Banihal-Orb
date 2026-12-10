@@ -47,6 +47,8 @@ export interface User {
   emailVerifiedAt: string | null;
   /** Vendor-staff role. Null for customer accounts (USER / ORG_ADMIN). */
   platformRole: { key: string; name: string } | null;
+  /** Optional features disabled for this user's organization. */
+  disabledFeatures?: string[];
   /**
    * The org's MFA enforcement, carried with the user's own flag so callers can
    * compute EFFECTIVE MFA (see mfaStatus in lib/display). Login has always used
@@ -216,6 +218,8 @@ export interface TicketDTO {
   storyPoints: number | null;
   dueDate: string | null;
   labels: string[];
+  optionalContactEmail?: string | null;
+  optionalContactPhone?: string | null;
   branch: string | null;
   onSiteSupportRequired: boolean;
   reasonForDelay: string | null;

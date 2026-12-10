@@ -20,9 +20,10 @@ model Customer {
   // that predates this column was backfilled to true (see db/b2b.sql).
   approved      Boolean               @default(false)
   approvedAt    DateTime?
-  ssoEnabled    Boolean               @default(false)
-  mfaRequired   Boolean               @default(false)
-  creditLimit   Int                   @default(1000)
+  ssoEnabled       Boolean               @default(false)
+  mfaRequired      Boolean               @default(false)
+  disabledFeatures String[]              @default([])
+  creditLimit      Int                   @default(1000)
   // ─── Primary contact details ──────────────────────────────────
   mailId        String
   contactPerson String

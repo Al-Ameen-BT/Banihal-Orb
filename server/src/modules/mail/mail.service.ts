@@ -809,3 +809,38 @@ export async function sendServiceExpiryEmail(to: string, opts: { orgName: string
     console.error('Error sending service expiry reminder:', error);
   }
 }
+
+export async function sendTicketStatusEmail(
+  to: string,
+  opts: { ticketNumber: string; title: string; oldStatus: string; newStatus: string },
+): Promise<void> {
+  const isConfigured = isSmtpConfigured();
+  const subject = `[${opts.ticketNumber}] Status updated to ${opts.newStatus}`;
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const bodyHtml = [
+    `<p style="margin:0 0 12px;">The status of ticket <strong>${esc(opts.ticketNumber)}</strong> has been updated.</p>`,
+    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">`,
+    `<tr><td style="padding:6px 0;color:#64748b;width:120px;">Ticket</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(opts.title)}</td></tr>`,
+    `<tr><td style="padding:6px 0;color:#64748b;">Previous status</td><td style="padding:6px 0;color:#475569;">${esc(opts.oldStatus)}</td></tr>`,
+    `<tr><td style="padding:6px 0;color:#64748b;">New status</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(opts.newStatus)}</td></tr>`,
+    `</table>`,
+  ].join('\n');
+  const text = `Ticket ${opts.ticketNumber} (${opts.title}) status updated from ${opts.oldStatus} to ${opts.newStatus}.`;
+
+  if (!isConfigured) {
+    console.log(`[Email Mock - SMTP Not Configured] Ticket status email to ${to}: ${subject}`);
+    return;
+  }
+
+  try {
+    await transporter.sendMail({
+      from: `"${BRAND_NAME}" <${env.MAIL_FROM}>`,
+      to,
+      subject,
+      html: emailShell({ bodyHtml, to }),
+      text,
+    });
+  } catch (error) {
+    console.error('Error sending ticket status email:', error);
+  }
+}

@@ -36,6 +36,7 @@ interface OrgDetail {
     contractValue: number; healthScore: number; csm: string | null;
     suspended: boolean; ssoEnabled: boolean; mfaRequired: boolean; creditLimit: number;
     orgCode: string | null;
+    disabledFeatures?: string[];
     createdAt: string;
     _count: { users: number; services: number; requests: number };
     users: OrgUser[];
@@ -835,6 +836,7 @@ export default function OrgDetailPage() {
                     <div className="flex justify-between"><span className="text-slate-500">Open Requests</span><span className="font-mono tabular-nums font-semibold text-slate-900">{org._count.requests}</span></div>
                   </div>
                   <OrgCodeRow orgId={orgId} current={org.orgCode} />
+                  <OrgFeaturesRow orgId={orgId} disabled={org.disabledFeatures ?? []} />
                 </div>
               </motion.div>
             </div>
@@ -1078,6 +1080,59 @@ function OrgCodeRow({ orgId, current }: { orgId: string; current: string | null 
       <p className="text-[11px] text-slate-400 mt-1">Used in ticket numbers when the format includes the org code (e.g. TKT-{code || 'DVB'}-001).</p>
       {error && <p className="text-[11px] text-red-600 mt-1">{error}</p>}
       {saved && <p className="text-[11px] text-emerald-600 mt-1">Saved</p>}
+    </div>
+  );
+}
+
+const TOGGLEABLE_FEATURES: Array<{ key: 'squid' | 'credentials' | 'chat' | 'services'; label: string }> = [
+  { key: 'squid', label: 'Proxy connections (Squid)' },
+  { key: 'credentials', label: 'Credentials' },
+  { key: 'chat', label: 'AI Assistant' },
+  { key: 'services', label: 'Services' },
+];
+
+function OrgFeaturesRow({ orgId, disabled }: { orgId: string; disabled: string[] }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState('');
+
+  const mut = useMutation({
+    mutationFn: (nextDisabled: string[]) => saasAdminApi.updateOrg(orgId, { disabledFeatures: nextDisabled }),
+    onSuccess: () => {
+      setError('');
+      qc.invalidateQueries({ queryKey: ['org-detail'] });
+    },
+    onError: (e: unknown) => setError((e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Failed to update features'),
+  });
+
+  const toggle = (key: string) => {
+    const next = disabled.includes(key) ? disabled.filter((f) => f !== key) : [...disabled, key];
+    mut.mutate(next);
+  };
+
+  return (
+    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+      <div>
+        <p className="text-sm font-medium text-slate-700">Feature Access</p>
+        <p className="text-[11px] text-slate-400">Ticketing, Users, and Dashboard are always enabled.</p>
+      </div>
+      <div className="space-y-2">
+        {TOGGLEABLE_FEATURES.map(({ key, label }) => {
+          const enabled = !disabled.includes(key);
+          return (
+            <label key={key} className="flex items-center justify-between gap-2 cursor-pointer">
+              <span className="text-xs text-slate-700">{label}</span>
+              <input
+                type="checkbox"
+                checked={enabled}
+                disabled={mut.isPending}
+                onChange={() => toggle(key)}
+                className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer disabled:opacity-50"
+              />
+            </label>
+          );
+        })}
+      </div>
+      {error && <p className="text-[11px] text-red-600">{error}</p>}
     </div>
   );
 }

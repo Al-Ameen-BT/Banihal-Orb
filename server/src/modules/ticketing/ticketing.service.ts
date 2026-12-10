@@ -6,7 +6,7 @@ import { getTicketNumberFormat, resolveOrgCode } from './services/numberFormat';
 import { getNextAssignee, withLastAssigned } from './utils/roundRobin';
 import { pausePatch } from './services/slaService';
 import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground } from './services/ticketNotify';
-import { mirrorComment, mirrorFields, mirrorStatusUpdate, mirrorInBackground } from './services/escalationMirror';
+import { mirrorComment, mirrorFields, mirrorAttachment, mirrorStatusUpdate, mirrorAdminTicketChanges, mirrorInBackground } from './services/escalationMirror';
 import { isBreached } from './services/dashboardAggregate';
 import { prisma } from '../../config/database';
 import { getTicketDb, getTicketDbScope } from '../../config/ticketDatabase';
@@ -127,7 +127,12 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
     await db.setCustomerEmail(customerId, input.customerEmail);
   }
 
-  const labels = [...(input.labels ?? []), ...(pendingOrgAdmin ? ['pending:org-admin'] : [])];
+  const labels = [
+    ...(input.labels ?? []),
+    ...(pendingOrgAdmin ? ['pending:org-admin'] : []),
+    ...(input.optionalContactEmail ? [`contact-email:${input.optionalContactEmail}`] : []),
+    ...(input.optionalContactPhone ? [`contact-phone:${input.optionalContactPhone}`] : []),
+  ];
 
   const base = {
     title: input.title,
@@ -247,9 +252,16 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
     notifyTicketAssignedInBackground({ ticket, assigneeTicketUserId: input.assigneeId, actorTicketUserId: actorId });
   }
   if (input.status !== undefined && input.status !== current.status) {
-    const newStatus = input.status;
-    notifyTicketStatusChangedInBackground({ ticket, oldStatus: current.status, newStatus, actorTicketUserId: actorId });
-    mirrorInBackground(() => mirrorStatusUpdate(id, actorId, current.status, newStatus));
+    notifyTicketStatusChangedInBackground({ ticket, oldStatus: current.status, newStatus: input.status, actorTicketUserId: actorId });
+  }
+  const statusChanged = input.status !== undefined && input.status !== current.status;
+  const priorityChanged = input.priority !== undefined && input.priority !== current.priority;
+  if (statusChanged || priorityChanged || reassigned) {
+    mirrorInBackground(() => mirrorAdminTicketChanges(id, actorId, {
+      ...(statusChanged ? { status: { old: current.status, new: input.status! } } : {}),
+      ...(priorityChanged ? { priority: { old: current.priority, new: input.priority! } } : {}),
+      ...(reassigned ? { assigneeId: input.assigneeId ?? null } : {}),
+    }));
   }
   return ticket;
 }
@@ -429,6 +441,7 @@ export async function claimTicket(claimerId: string, ticketId: string): Promise<
     throw Object.assign(new Error(`Already claimed by ${t?.assignee?.name ?? 'another administrator'}.`), { status: 409, code: 'ALREADY_CLAIMED' });
   }
   await db.writeActivity({ type: 'assigned', ticketId, userId: claimerId, field: 'assigneeId', newValue: claimerId, description: 'Claimed the escalated ticket' });
+  mirrorInBackground(() => mirrorAdminTicketChanges(ticketId, claimerId, { assigneeId: claimerId }));
   return (await db.getTicketById(ticketId))!;
 }
 
@@ -544,6 +557,7 @@ export async function addTicketAttachments(actorId: string, ticketId: string, fi
   if (!exists) throw notFound('Ticket');
   for (const f of files) await db.addTicketAttachment(ticketId, f, actorId);
   await db.writeActivity({ type: 'attachment_added', ticketId, userId: actorId, description: `${files.length} file(s) attached` });
+  mirrorInBackground(() => mirrorAttachment(ticketId, actorId, files));
   return db.listTicketAttachments(ticketId);
 }
 

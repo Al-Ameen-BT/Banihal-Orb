@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy', '/403', '/server-error', '/health'];
 
-// Files that must be reachable without a session. The Web Push service worker is
-// fetched by the browser with no cookies and MUST be served from the origin root.
-const PUBLIC_FILES = ['/sw.js'];
+// Files that must be reachable without a session. Web Push service workers and
+// PWA manifests are fetched by the browser with no cookies from the origin root.
+const PUBLIC_FILES = ['/sw.js', '/manifest.webmanifest', '/manifest.json'];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

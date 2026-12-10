@@ -64,7 +64,7 @@ function SectionDivider({ label }: { label: string }) {
 }
 
 export default function Sidebar() {
-  const { user, logout, can } = useAuth();
+  const { user, logout, can, hasFeature } = useAuth();
   const path = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -78,7 +78,7 @@ export default function Sidebar() {
   // API behind them, so an Intern is not shown four links that all 403.
   const isOrgAdmin = user?.role === 'ORG_ADMIN';
   const isStaff = user?.role === 'ADMINISTRATOR';
-  const showServices = isOrgAdmin || (isStaff && can('services.view'));
+  const showServices = (isOrgAdmin && hasFeature('services')) || (isStaff && can('services.view'));
   const showUsers = isOrgAdmin || (isStaff && (can('users.manage') || can('platform_audit.view')));
   const platform = {
     controlPlane: can('nav.control_plane'),
@@ -130,14 +130,14 @@ export default function Sidebar() {
         <SectionDivider label="Workspace" />
         <NavItem href="/dashboard" label="Dashboard" icon={icons.dashboard} active={path === '/dashboard'} onClick={onNavigate} />
         <NavItem href="/ticketing" label="Ticketing" icon={icons.ticketing} active={path === '/ticketing'} onClick={onNavigate} />
-        {(!isStaff || can('nav.chat')) && (
+        {((!isStaff && hasFeature('chat')) || (isStaff && can('nav.chat'))) && (
           <NavItem href="/chat" label="Assistant" icon={icons.chat} active={path === '/chat'} onClick={onNavigate} />
         )}
-        {(!isStaff || can('credentials.view')) && (
+        {((!isStaff && hasFeature('credentials')) || (isStaff && can('credentials.view'))) && (
           <NavItem href="/credentials" label="Credentials" icon={icons.key} active={path === '/credentials'} onClick={onNavigate} />
         )}
         {showServices && <NavItem href="/services" label="Services" icon={icons.services} active={path === '/services'} onClick={onNavigate} />}
-        {(isOrgAdmin || (isStaff && can('squid.view'))) && (
+        {((isOrgAdmin && hasFeature('squid')) || (isStaff && can('squid.view'))) && (
           <NavItem
             href="/squid"
             label="Proxy connections"

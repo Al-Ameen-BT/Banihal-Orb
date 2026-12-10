@@ -82,7 +82,7 @@ export async function updateOrg(orgId: string, input: UpdateOrgInput, actorId: s
   try {
     const updated = await prisma.customer.update({
       where: { id: orgId }, data: input,
-      select: { id: true, name: true, slug: true, plan: true, suspended: true, creditLimit: true, orgCode: true, updatedAt: true },
+      select: { id: true, name: true, slug: true, plan: true, suspended: true, creditLimit: true, orgCode: true, disabledFeatures: true, updatedAt: true },
     });
     // Suspension, plan and credit limit all move through here, unlogged before.
     await audit({

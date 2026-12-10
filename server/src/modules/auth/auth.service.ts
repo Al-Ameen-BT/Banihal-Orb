@@ -639,7 +639,7 @@ export async function initiateLogin(
   // The approval gate. The client-side code screen is UX; THIS is the enforcement —
   // a pending org cannot obtain a session by any route that does not go through
   // orgApproval.verifyApprovalCode.
-  if (!user.customer.approved) {
+  if (!user.customer.approved && user.role !== 'ADMINISTRATOR' && !isProviderAdminEmail(user.email)) {
     throw Object.assign(
       new Error('Your organization is awaiting approval from the platform team. You will be able to sign in once it has been admitted.'),
       { status: 403, code: 'ORG_NOT_APPROVED' },

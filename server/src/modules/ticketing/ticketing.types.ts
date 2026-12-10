@@ -28,6 +28,8 @@ export interface TicketDTO {
   dueDate: string | null;
   labels: string[];
   branch: string | null;
+  optionalContactEmail: string | null;
+  optionalContactPhone: string | null;
   onSiteSupportRequired: boolean;
   reasonForDelay: string | null;
   resolvedMethods: string | null;

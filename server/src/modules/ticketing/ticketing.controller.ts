@@ -43,9 +43,17 @@ const notFound = (what: string) => Object.assign(new Error(`${what} not found`),
 // Scope was already asserted above, so this narrows the *who* on top of the
 // tenant/org *what*. Ownership is decided by comparing the ticket's reporter /
 // assignee against the caller's bridged ticket-store user id.
-async function assertCanEditTicket(req: Request, core: { reporterId: string | null; assigneeId: string | null }): Promise<void> {
+async function assertCanEditTicket(req: Request, core: { reporterId: string | null; assigneeId: string | null; labels?: string[] }): Promise<void> {
   const { role } = req.user;
   const me = await actor(req);
+
+  // Once escalated to Banihal Technologies, the org-side ticket is read-only for edits
+  // (comments and attachments remain open).
+  if (getTicketDbScope() === 'default' && core.labels?.includes('escalated')) {
+    throw Object.assign(new Error('Escalated tickets are managed by Banihal Technologies and cannot be edited.'), {
+      status: 403, code: 'TICKET_ESCALATED_LOCKED',
+    });
+  }
 
   // ORG_ADMIN: any ticket inside their already-asserted org scope.
   if (role === 'ORG_ADMIN') return;
