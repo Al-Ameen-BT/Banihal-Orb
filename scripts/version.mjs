@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const format = /^v-(?:0|[1-9][0-9]*)-(?:0[1-9]|1[0-2])-[0-9]{2}$/;
+const format = /^v-[0-9]{2}-[0-9]{2}-[0-9]{2}$/;
 export const validVersion = value => typeof value === 'string' && format.test(value);
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -33,7 +33,7 @@ export function checkVersion(root, tag) {
 }
 
 export function setVersion(root, version) {
-  if (!validVersion(version)) throw new Error('Invalid version; use v-n-MM-Y format (e.g. v-1-12-26)');
+  if (!validVersion(version)) throw new Error('Invalid version; use v-nn-nn-YY format (e.g. v-01-12-26)');
   // Read and validate every target before changing any file.
   const files = metadata(root).map(file => {
     file.data.version = version;
