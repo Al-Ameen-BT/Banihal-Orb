@@ -1318,19 +1318,19 @@ export function Modal({ open, onClose, title, children, width = 'max-w-2xl' }: {
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-sm p-4 sm:p-8" onClick={onClose}>
-      <motion.div initial={{ opacity: 0, y: 12, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.18 }}
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-sm p-0 sm:p-8" onClick={onClose}>
+      <motion.div initial={{ opacity: 0, y: 24, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', damping: 28, stiffness: 320 }}
         role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
-        onClick={(e) => e.stopPropagation()} className={`card w-full ${width} my-2 shadow-pop overflow-hidden`}>
+        onClick={(e) => e.stopPropagation()} className={`card w-full ${width} sm:my-2 rounded-t-2xl sm:rounded-2xl max-h-[92dvh] overflow-y-auto shadow-pop`}>
         {title && (
-          <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-100">
-            <h3 className="text-lg font-bold tracking-tight text-slate-900">{title}</h3>
-            <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700 cursor-pointer flex-shrink-0">
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 sticky top-0 bg-white z-10">
+            <h3 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">{title}</h3>
+            <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 -mr-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer flex-shrink-0 transition-colors">
               <Icons.close className="w-5 h-5" />
             </button>
           </div>
         )}
-        <div className="p-6">{children}</div>
+        <div className="p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6">{children}</div>
       </motion.div>
     </div>
   );
