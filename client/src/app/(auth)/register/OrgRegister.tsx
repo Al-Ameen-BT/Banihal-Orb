@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -7,10 +8,9 @@ import { motion } from 'framer-motion';
 import { authApi } from '@/lib/api';
 import { RegisterSchema } from '@/lib/schemas';
 import GlowButton from '@/components/ui/GlowButton';
-import AmbientBackdrop from '@/components/ui/AmbientBackdrop';
-import BrandLogo from '@/components/ui/BrandLogo';
+import AuthShell from '@/components/auth/AuthShell';
 
-export default function RegisterPage() {
+export default function OrgRegister({ topSlot }: { topSlot?: ReactNode }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
@@ -58,25 +58,13 @@ export default function RegisterPage() {
   ];
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6 py-12">
-      <AmbientBackdrop />
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="w-full max-w-[420px]"
-      >
-        {/* Brand */}
-        <div className="mb-8 text-center">
-          <div className="flex justify-center mb-6">
-            <BrandLogo height={48} />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-1 tracking-tight">Create your organization</h1>
-          <p className="text-sm text-slate-500">Start managing your organization&apos;s operations</p>
-        </div>
-
-        {/* Card */}
-        <div className="card p-6">
+    <AuthShell
+      variant="signup"
+      title="Create your organization"
+      subtitle="Start managing your organization's operations"
+      topSlot={topSlot}
+    >
+      <div className="card p-6">
           {/* method="post": a pre-hydration native submit must not put credentials in the URL. */}
           <form method="post" onSubmit={handleSubmit} className="space-y-4">
             {serverError && (
@@ -118,7 +106,6 @@ export default function RegisterPage() {
           <Link href="/terms" className="font-medium text-slate-500 hover:text-brand transition-colors">Terms</Link>{' '}and{' '}
           <Link href="/privacy" className="font-medium text-slate-500 hover:text-brand transition-colors">Privacy Policy</Link>.
         </p>
-      </motion.div>
-    </div>
+    </AuthShell>
   );
 }
