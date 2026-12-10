@@ -1,6 +1,6 @@
 {
   "name": "banihalorb-server",
-  "version": "v-1-12-26",
+  "version": "v-01-12-26",
   "description": "BanihalOrb multi-tenant cybersecurity operations API server",
   "main": "dist/server.js",
   "scripts": {
