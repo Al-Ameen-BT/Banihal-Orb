@@ -191,7 +191,7 @@ function TicketingPageInner() {
   const deepLinkKey = searchParams.toString();
 
   return (
-    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']}>
+    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']} platformPermission="tickets.view">
       <div className="flex h-screen overflow-hidden bg-canvas">
         <Sidebar />
         <main className="flex-1 overflow-y-auto">

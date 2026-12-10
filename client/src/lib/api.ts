@@ -462,6 +462,12 @@ export const saasAdminApi = {
   createPlatformRole: (data: unknown) => api.post('/saas-admin/roles', data),
   updatePlatformRole: (id: string, data: unknown) => api.patch(`/saas-admin/roles/${id}`, data),
   deletePlatformRole: (id: string) => api.delete(`/saas-admin/roles/${id}`),
+
+  // Organization SLAs (b2b_ticket)
+  listOrgSlas: () => api.get('/saas-admin/slas'),
+  createOrgSla: (data: unknown) => api.post('/saas-admin/slas', data),
+  updateOrgSla: (id: string, data: unknown) => api.patch(`/saas-admin/slas/${id}`, data),
+  deleteOrgSla: (id: string) => api.delete(`/saas-admin/slas/${id}`),
 };
 
 // Ops dashboard. One aggregate over the whole ticket estate; the server scopes it

@@ -85,6 +85,7 @@ export default function Sidebar() {
     controlPlane: can('nav.control_plane'),
     pendingOrgs: can('orgs.approve'),
     clients: can('users.manage'),
+    rbac: can('roles.manage') || can('orgs.manage'),
     customerServices: can('customer_services.manage'),
     catalog: can('catalog.manage'),
     bots: can('bots.view'),
@@ -155,6 +156,7 @@ export default function Sidebar() {
             {platform.controlPlane && <NavItem href="/saas-admin" label="Control Plane" icon={icons.saas} active={path === '/saas-admin'} onClick={onNavigate} />}
             {platform.pendingOrgs && <NavItem href="/saas-admin/pending" label="Pending Orgs" icon={icons.pending} active={path === '/saas-admin/pending'} onClick={onNavigate} />}
             {platform.clients && <NavItem href="/clients" label="Clients" icon={icons.clients} active={path === '/clients'} onClick={onNavigate} />}
+            {platform.rbac && <NavItem href="/saas-admin/rbac" label="RBAC & Features" icon={icons.saas} active={path === '/saas-admin/rbac'} onClick={onNavigate} />}
             {platform.customerServices && <NavItem href="/saas-admin/services" label="Customer Services" icon={icons.services} active={path === '/saas-admin/services'} onClick={onNavigate} />}
             {platform.catalog && <NavItem href="/saas-admin/catalog" label="Service Catalog" icon={icons.catalog} active={path === '/saas-admin/catalog'} onClick={onNavigate} />}
             {platform.bots && <NavItem href="/saas-admin/bots" label="Slack Bots" icon={icons.bots} active={path === '/saas-admin/bots'} onClick={onNavigate} />}

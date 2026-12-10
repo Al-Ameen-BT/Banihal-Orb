@@ -772,6 +772,8 @@ function ActivityLogTab({ onOpenTicket }: { onOpenTicket: (id: string) => void }
 
 // ─── SLAs ──────────────────────────────────────────────────────────────────────
 function SlasTab() {
+  const { user, can } = useAuth();
+  const canManageSlas = user?.role === 'ADMINISTRATOR' && can('tickets.write');
   const qc = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -792,11 +794,16 @@ function SlasTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-slate-500">{slas.length} SLA policies · one active SLA is matched per ticket priority</p>
-        <GlowButton className="py-1.5 px-3 text-xs inline-flex items-center gap-1" onClick={() => setShowForm((v) => !v)}>{showForm ? 'Cancel' : <><Icons.plus className="w-3.5 h-3.5" />New SLA</>}</GlowButton>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className="text-xs text-slate-500">
+          {slas.length} SLA policies · one active SLA is matched per ticket priority
+          {!canManageSlas && ' · Managed by Banihal Technologies Platform Administration'}
+        </p>
+        {canManageSlas && (
+          <GlowButton className="py-1.5 px-3 text-xs inline-flex items-center gap-1" onClick={() => setShowForm((v) => !v)}>{showForm ? 'Cancel' : <><Icons.plus className="w-3.5 h-3.5" />New SLA</>}</GlowButton>
+        )}
       </div>
-      {showForm && (
+      {canManageSlas && showForm && (
         <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <div><label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Name</label><input value={name} onChange={(e) => setName(e.target.value)} className="input !py-1.5 text-xs" /></div>
           <div><label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Priority</label>
@@ -810,11 +817,11 @@ function SlasTab() {
         </motion.div>
       )}
       {isLoading ? <ShimmerCard /> : slas.length === 0 ? (
-        <EmptyState title="No SLA policies yet" hint="Add a policy to start tracking response and resolution targets." />
+        <EmptyState title="No SLA policies yet" hint={canManageSlas ? 'Add a policy to start tracking response and resolution targets.' : 'Platform Administration has not configured SLA policies yet.'} />
       ) : (
         <div className="card overflow-hidden">
           <table className="min-w-full">
-            <thead><tr className="bg-slate-50 border-b border-slate-200">{['Name', 'Priority', 'Response', 'Resolution', 'Active', ''].map((h) => <th key={h} className="px-5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">{h}</th>)}</tr></thead>
+            <thead><tr className="bg-slate-50 border-b border-slate-200">{['Name', 'Priority', 'Response', 'Resolution', 'Active', ...(canManageSlas ? [''] : [])].map((h) => <th key={h} className="px-5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">{h}</th>)}</tr></thead>
             <tbody>
               {slas.map((s) => (
                 <tr key={s.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 transition-colors">
@@ -823,7 +830,9 @@ function SlasTab() {
                   <td className="px-5 py-3 text-xs text-slate-600">{s.responseTime} {s.timeUnit}</td>
                   <td className="px-5 py-3 text-xs text-slate-600">{s.resolutionTime} {s.timeUnit}</td>
                   <td className="px-5 py-3">{s.isActive ? <span className="text-xs font-semibold text-emerald-600">Active</span> : <span className="text-xs text-slate-400">Off</span>}</td>
-                  <td className="px-5 py-3 text-right"><button onClick={() => deleteMut.mutate(s.id)} className="text-slate-300 hover:text-red-500 text-xs cursor-pointer">Delete</button></td>
+                  {canManageSlas && (
+                    <td className="px-5 py-3 text-right"><button onClick={() => deleteMut.mutate(s.id)} className="text-slate-300 hover:text-red-500 text-xs cursor-pointer">Delete</button></td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -1221,7 +1230,7 @@ export default function AdminTicketing() {
           subtitle="Manage escalations from client organizations plus tickets." icon={Icons.board({ className: 'w-6 h-6' })} />
       ) : (
         <PageHeader eyebrow="Ticketing · Control System" title="Ticketing Dashboard"
-          subtitle="Manage tickets, projects, and SLA policies — with ticket numbering, SLA timers, round-robin assignment, and an activity trail." icon={Icons.board({ className: 'w-6 h-6' })} />
+          subtitle="Manage tickets and projects — with ticket numbering, SLA timers, round-robin assignment, and an activity trail." icon={Icons.board({ className: 'w-6 h-6' })} />
       )}
 
       <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, delay: 0.04 }}
