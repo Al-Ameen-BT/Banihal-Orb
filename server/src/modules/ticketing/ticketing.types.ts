@@ -70,6 +70,7 @@ export interface SlaDTO {
   name: string;
   description: string | null;
   priority: TicketPriority | null;
+  customerId: string | null;
   responseTime: number;
   resolutionTime: number;
   timeUnit: 'minutes' | 'hours' | 'days';

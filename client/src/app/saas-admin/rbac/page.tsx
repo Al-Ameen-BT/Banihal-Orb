@@ -134,9 +134,9 @@ function OrgFeaturesPanel() {
   const toast = useToast();
   const [search, setSearch] = useState('');
 
-  const { data, isLoading } = useQuery<{ organizations: OrgItem[] }>({
+  const { data, isLoading } = useQuery<{ orgs: OrgItem[] }>({
     queryKey: ['saas-admin', 'orgs-rbac'],
-    queryFn: () => saasAdminApi.listOrgs({ limit: 200 }).then((r) => r.data as { organizations: OrgItem[] }),
+    queryFn: () => saasAdminApi.getOrgsOverview().then((r) => r.data as { orgs: OrgItem[] }),
     staleTime: 20_000,
   });
 
@@ -155,7 +155,7 @@ function OrgFeaturesPanel() {
   });
 
   const orgs = useMemo(() => {
-    const list = data?.organizations ?? [];
+    const list = data?.orgs ?? [];
     const q = search.trim().toLowerCase();
     return q ? list.filter((o) => o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q)) : list;
   }, [data, search]);
@@ -516,21 +516,36 @@ function OrgSlasPanel() {
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const [filterScope, setFilterScope] = useState('ALL');
   const [priority, setPriority] = useState<TicketPriority>('high');
   const [responseTime, setResponseTime] = useState(4);
   const [resolutionTime, setResolutionTime] = useState(24);
   const [timeUnit, setTimeUnit] = useState('hours');
+
+  const { data: orgsData } = useQuery<{ orgs: OrgItem[] }>({
+    queryKey: ['saas-admin', 'orgs-rbac'],
+    queryFn: () => saasAdminApi.getOrgsOverview().then((r) => r.data as { orgs: OrgItem[] }),
+    staleTime: 20_000,
+  });
 
   const { data, isLoading } = useQuery<{ slas: TicketSla[] }>({
     queryKey: ['saas-admin', 'org-slas'],
     queryFn: () => saasAdminApi.listOrgSlas().then((r) => r.data as { slas: TicketSla[] }),
   });
 
+  const orgMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const o of orgsData?.orgs ?? []) m.set(o.id, o.name);
+    return m;
+  }, [orgsData]);
+
   const createMut = useMutation({
     mutationFn: (payload: unknown) => saasAdminApi.createOrgSla(payload),
     onSuccess: () => {
       setShowForm(false);
       setName('');
+      setCustomerId('');
       void qc.invalidateQueries({ queryKey: ['saas-admin', 'org-slas'] });
       toast('Organization SLA created', 'success');
     },
@@ -546,7 +561,12 @@ function OrgSlasPanel() {
     onError: () => toast('Failed to delete SLA', 'error'),
   });
 
-  const slas = data?.slas ?? [];
+  const slas = useMemo(() => {
+    const list = data?.slas ?? [];
+    if (filterScope === 'ALL') return list;
+    if (filterScope === 'GLOBAL') return list.filter((s) => !s.customerId);
+    return list.filter((s) => s.customerId === filterScope);
+  }, [data, filterScope]);
 
   return (
     <div className="space-y-4">
@@ -554,18 +574,41 @@ function OrgSlasPanel() {
         <div>
           <p className="text-sm font-semibold text-slate-900">Organization SLA Policies</p>
           <p className="text-xs text-slate-500">
-            These SLA targets apply to all organization tickets. Organizations view them read-only and cannot create or delete SLAs.
+            Assign SLAs to a specific organization or leave as Global Fallback. Org-specific SLAs override the global fallback for that priority.
           </p>
         </div>
-        {canWrite && (
-          <GlowButton className="py-1.5 px-3 text-xs" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : '+ New Organization SLA'}
-          </GlowButton>
-        )}
+        <div className="flex items-center gap-2">
+          <select
+            value={filterScope}
+            onChange={(e) => setFilterScope(e.target.value)}
+            className="input !py-1.5 text-xs w-48"
+            aria-label="Filter SLAs by scope"
+          >
+            <option value="ALL">All scopes</option>
+            <option value="GLOBAL">Global (Fallback)</option>
+            {(orgsData?.orgs ?? []).map((o) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+          {canWrite && (
+            <GlowButton className="py-1.5 px-3 text-xs whitespace-nowrap" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? 'Cancel' : '+ New Organization SLA'}
+            </GlowButton>
+          )}
+        </div>
       </div>
 
       {canWrite && showForm && (
-        <div className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Organization</label>
+            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="input !py-1.5 text-xs">
+              <option value="">Global (Fallback)</option>
+              {(orgsData?.orgs ?? []).map((o) => (
+                <option key={o.id} value={o.id}>{o.name}</option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Name</label>
             <input value={name} onChange={(e) => setName(e.target.value)} className="input !py-1.5 text-xs" placeholder="e.g. Standard High" />
@@ -595,7 +638,14 @@ function OrgSlasPanel() {
               className="py-1.5 px-4 text-xs"
               disabled={name.trim().length < 2 || createMut.isPending}
               loading={createMut.isPending}
-              onClick={() => createMut.mutate({ name: name.trim(), priority, responseTime, resolutionTime, timeUnit })}
+              onClick={() => createMut.mutate({
+                name: name.trim(),
+                customerId: customerId || null,
+                priority,
+                responseTime,
+                resolutionTime,
+                timeUnit,
+              })}
             >
               Create
             </GlowButton>
@@ -606,13 +656,13 @@ function OrgSlasPanel() {
       {isLoading ? (
         <ShimmerCard />
       ) : slas.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-slate-500">No organization SLA policies configured yet.</div>
+        <div className="card p-8 text-center text-sm text-slate-500">No organization SLA policies match this filter.</div>
       ) : (
-        <div className="card overflow-hidden">
+        <div className="card overflow-x-auto">
           <table className="min-w-full">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200">
-                {['Name', 'Priority', 'Response', 'Resolution', 'Active', ...(canWrite ? [''] : [])].map((h) => (
+                {['Scope', 'Name', 'Priority', 'Response', 'Resolution', 'Active', ...(canWrite ? [''] : [])].map((h) => (
                   <th key={h} className="px-5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">{h}</th>
                 ))}
               </tr>
@@ -620,6 +670,17 @@ function OrgSlasPanel() {
             <tbody className="divide-y divide-slate-100">
               {slas.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50 transition-colors">
+                  <td className="px-5 py-3 text-xs">
+                    {s.customerId ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-semibold bg-brand-50 text-brand-700">
+                        {orgMap.get(s.customerId) ?? s.customerId}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-600">
+                        Global (Fallback)
+                      </span>
+                    )}
+                  </td>
                   <td className="px-5 py-3 text-sm font-medium text-slate-900">{s.name}</td>
                   <td className="px-5 py-3 text-xs capitalize text-slate-700">{s.priority ?? 'any'}</td>
                   <td className="px-5 py-3 text-xs text-slate-600">{s.responseTime} {s.timeUnit}</td>

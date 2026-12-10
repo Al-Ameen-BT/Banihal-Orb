@@ -156,6 +156,7 @@ model SLAs {
   name           String              @db.VarChar(255)
   description    String?
   priority       enum_SLAs_priority?
+  customerId     String?             @db.VarChar(255)
   responseTime   Int
   resolutionTime Int
   timeUnit       enum_SLAs_timeUnit  @default(hours)
@@ -165,6 +166,8 @@ model SLAs {
   createdAt      DateTime            @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime            @default(now()) @db.Timestamptz(6)
   Tickets        Tickets[]
+
+  @@index([customerId])
 }
 
 model TicketAttachments {
