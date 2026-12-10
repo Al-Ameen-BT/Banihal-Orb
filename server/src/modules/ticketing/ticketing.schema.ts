@@ -142,6 +142,7 @@ export const CreateSlaSchema = z.object({
   name: z.string().min(2).max(255),
   description: z.string().max(2000).optional(),
   priority: PriorityEnum.nullable().optional(),
+  customerId: z.string().min(1).max(255).nullable().optional(),
   responseTime: z.number().int().min(1),
   resolutionTime: z.number().int().min(1),
   timeUnit: TimeUnitEnum.default('hours'),

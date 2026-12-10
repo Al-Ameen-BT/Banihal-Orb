@@ -251,14 +251,22 @@ export async function listEscalationAlerts(since: string, excludeUserId: string)
     .filter((t) => t.reporter?.id !== excludeUserId);
 }
 
-// First active SLA whose priority matches the ticket priority (report §7.2 step 3).
-export async function findActiveSlaIdByPriority(priority: TicketPriority): Promise<string | null> {
-  const sla = await getTicketDb().sLAs.findFirst({
-    where: { isActive: true, priority },
+// First active SLA whose priority matches the ticket priority (org-specific first, then global fallback).
+export async function findActiveSlaIdByPriority(priority: TicketPriority, customerId?: string | null): Promise<string | null> {
+  if (customerId) {
+    const orgSla = await getTicketDb().sLAs.findFirst({
+      where: { isActive: true, priority, customerId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (orgSla) return orgSla.id;
+  }
+  const globalSla = await getTicketDb().sLAs.findFirst({
+    where: { isActive: true, priority, customerId: null },
     orderBy: { createdAt: 'asc' },
     select: { id: true },
   });
-  return sla?.id ?? null;
+  return globalSla?.id ?? null;
 }
 
 // ─── Activity log ──────────────────────────────────────────────────────────────
@@ -417,14 +425,16 @@ function toSlaDTO(row: Awaited<ReturnType<typeof ticketPrisma.sLAs.findFirstOrTh
   return {
     id: row.id, name: row.name, description: row.description,
     priority: (row.priority as TicketPriority | null) ?? null,
+    customerId: row.customerId ?? null,
     responseTime: row.responseTime, resolutionTime: row.resolutionTime,
     timeUnit: row.timeUnit as 'minutes' | 'hours' | 'days',
     workingDays: row.workingDays, businessHours: row.businessHours, isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),
   };
 }
-export async function listSlas(): Promise<SlaDTO[]> {
-  const rows = await getTicketDb().sLAs.findMany({ orderBy: { createdAt: 'asc' } });
+export async function listSlas(customerId?: string | null): Promise<SlaDTO[]> {
+  const where = customerId ? { OR: [{ customerId }, { customerId: null }] } : undefined;
+  const rows = await getTicketDb().sLAs.findMany({ where, orderBy: { createdAt: 'asc' } });
   return rows.map(toSlaDTO);
 }
 export async function createSlaRow(data: Parameters<typeof ticketPrisma.sLAs.create>[0]['data']): Promise<SlaDTO> {

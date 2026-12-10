@@ -189,7 +189,7 @@ export async function getOrgsOverview() {
     select: {
       id: true, name: true, slug: true, plan: true, suspended: true,
       industry: true, contractValue: true, healthScore: true, csm: true,
-      ssoEnabled: true, mfaRequired: true, createdAt: true,
+      ssoEnabled: true, mfaRequired: true, disabledFeatures: true, createdAt: true,
       _count: { select: { users: true, requests: true, services: true } },
       users: {
         where: { role: 'ORG_ADMIN' },
@@ -216,7 +216,7 @@ export async function getOrgsOverview() {
     return {
       id: o.id, name: o.name, slug: o.slug, plan: o.plan, suspended: o.suspended,
       industry: o.industry, contractValue: o.contractValue, healthScore: o.healthScore,
-      csm: o.csm, ssoEnabled: o.ssoEnabled, mfaRequired: o.mfaRequired, createdAt: o.createdAt,
+      csm: o.csm, ssoEnabled: o.ssoEnabled, mfaRequired: o.mfaRequired, disabledFeatures: o.disabledFeatures, createdAt: o.createdAt,
       _count: o._count,
       admin: o.users[0] ?? null,
       mrr: Math.round(o.contractValue / 12),

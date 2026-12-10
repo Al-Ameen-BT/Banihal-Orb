@@ -78,8 +78,8 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
     ? await resolveOrgCode(b2bCustomerId)
     : null;
 
-  // SLA: first active SLA matching the ticket priority.
-  const slaId = await db.findActiveSlaIdByPriority(input.priority);
+  // SLA: first active org-specific SLA matching the ticket priority, or global fallback.
+  const slaId = await db.findActiveSlaIdByPriority(input.priority, b2bCustomerId);
 
   // A plain organization member's ticket is routed to its ORG ADMIN — LAZILY. The
   // ticket is stored UNASSIGNED with the `pending:org-admin` label, and the first
@@ -386,13 +386,14 @@ export async function deleteProject(id: string, confirmName: string): Promise<{ 
 }
 
 // ─── SLAs ──────────────────────────────────────────────────────────────────────
-export const listSlas = () => db.listSlas();
+export const listSlas = (customerId?: string | null) => db.listSlas(customerId);
 
 export function createSla(input: z.infer<typeof CreateSlaSchema>): Promise<SlaDTO> {
   return db.createSlaRow({
     name: input.name,
     description: input.description ?? null,
     priority: input.priority ?? null,
+    customerId: input.customerId ?? null,
     responseTime: input.responseTime,
     resolutionTime: input.resolutionTime,
     timeUnit: input.timeUnit,
@@ -407,6 +408,7 @@ export async function updateSla(id: string, input: Partial<z.infer<typeof Create
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
     ...(input.responseTime !== undefined ? { responseTime: input.responseTime } : {}),
     ...(input.resolutionTime !== undefined ? { resolutionTime: input.resolutionTime } : {}),
     ...(input.timeUnit !== undefined ? { timeUnit: input.timeUnit } : {}),
