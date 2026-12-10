@@ -78,6 +78,17 @@ export async function escalateTicket(
     ? (await prisma.user.findUnique({ where: { id: requesterB2b.userId }, select: { role: true } }).catch(() => null))?.role ?? 'USER'
     : null;
 
+  const [sourceAttachments, sourceComments] = await runWithTicketDb('default', () => Promise.all([
+    getTicketDb().ticketAttachments.findMany({ where: { ticketId: sourceTicketId }, orderBy: { createdAt: 'asc' } }),
+    getTicketDb().comments.findMany({
+      where: { ticketId: sourceTicketId },
+      include: { CommentAttachments: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]));
+
+  let initialAdminAssigneeB2bId: string | null = null;
+
   await runWithTicketDb('admin', async () => {
     const actor = await resolveTicketActor(b2bUserId, platformRole);
     // Falls back to the escalator when the requester has no B2B account behind them
@@ -111,6 +122,7 @@ export async function escalateTicket(
       const active = await getTicketDb().users.findUnique({ where: { id: bridged.id }, select: { isActive: true } });
       if (active?.isActive !== false) { assigneeTicketUserId = bridged.id; assigneeB2bId = a.id; assigneeTenant = a.customerId; break; }
     }
+    initialAdminAssigneeB2bId = assigneeB2bId;
 
     let created = false;
     let createdTicketId = '';
@@ -134,7 +146,13 @@ export async function escalateTicket(
           createdBy: actor.id,
           assigneeId: assigneeTicketUserId,
           customerId,
-          labels: ['escalated', `src:${source.ticketNumber}`, `org:${orgName}`],
+          labels: [
+            'escalated',
+            `src:${source.ticketNumber}`,
+            `org:${orgName}`,
+            ...(source.optionalContactEmail ? [`contact-email:${source.optionalContactEmail}`] : []),
+            ...(source.optionalContactPhone ? [`contact-phone:${source.optionalContactPhone}`] : []),
+          ],
           branch: source.branch,
           onSiteSupportRequired: source.onSiteSupportRequired,
         });
@@ -150,6 +168,31 @@ export async function escalateTicket(
       }
     }
     if (!created) throw Object.assign(new Error('Could not allocate an escalation ticket number'), { status: 500, code: 'TICKET_NUMBER_RACE' });
+
+    // Copy ticket attachments (shared b2b-uploads volume on disk, new DB rows in admin store).
+    for (const a of sourceAttachments) {
+      if (!a.filename && !a.path) continue;
+      await db.addTicketAttachment(createdTicketId, {
+        filename: a.filename ?? '',
+        originalname: a.originalName ?? 'attachment',
+        mimetype: a.mimeType ?? 'application/octet-stream',
+        size: a.size ?? 0,
+        path: a.path ?? '',
+      }, reporterId);
+    }
+    for (const c of sourceComments) {
+      const commentId = await db.createComment(createdTicketId, reporterId, c.content);
+      for (const ca of c.CommentAttachments) {
+        if (!ca.filename && !ca.path) continue;
+        await db.addCommentAttachment(commentId, {
+          filename: ca.filename ?? '',
+          originalname: ca.originalName ?? 'attachment',
+          mimetype: ca.mimeType ?? 'application/octet-stream',
+          size: ca.size ?? 0,
+          path: ca.path ?? '',
+        }, reporterId);
+      }
+    }
 
     // The assigned administrator is told directly (in-app + push); the rest of the
     // team still sees it through the escalation-alerts feed.
@@ -167,11 +210,17 @@ export async function escalateTicket(
     }
   });
 
-  // Flag + log the source in the shared store.
+  // Flag + log the source in the shared store, and reflect the assigned platform engineer if any.
   await runWithTicketDb('default', async () => {
     const actor = await resolveTicketActor(b2bUserId, platformRole);
-    await db.updateTicketRow(sourceTicketId, { labels: [...source.labels, 'escalated'] });
-    await db.writeActivity({ type: 'updated', ticketId: sourceTicketId, userId: actor.id, field: 'escalated', newValue: true, description: 'Escalated to platform administrators' });
+    const defaultAssignee = initialAdminAssigneeB2bId
+      ? (await resolveTicketActor(initialAdminAssigneeB2bId, 'ADMINISTRATOR')).id
+      : undefined;
+    await db.updateTicketRow(sourceTicketId, {
+      labels: [...source.labels, 'escalated'],
+      ...(defaultAssignee ? { assigneeId: defaultAssignee } : {}),
+    });
+    await db.writeActivity({ type: 'updated', ticketId: sourceTicketId, userId: actor.id, field: 'escalated', newValue: true, description: 'Escalated to Banihal Technologies' });
   });
 
   return { escalated: true, ticketNumber: source.ticketNumber };

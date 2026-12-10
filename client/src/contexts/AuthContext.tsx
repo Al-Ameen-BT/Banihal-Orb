@@ -29,6 +29,8 @@ interface AuthContextValue {
   refresh: () => Promise<void>;
   /** Does the signed-in user hold this platform permission? */
   can: (permission: string) => boolean;
+  /** Is this optional organization feature enabled for the current user? */
+  hasFeature: (feature: 'squid' | 'credentials' | 'chat' | 'services') => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -143,8 +145,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     resetCache();
   };
 
+  const hasFeature = useCallback(
+    (feature: 'squid' | 'credentials' | 'chat' | 'services') => {
+      if (!user) return false;
+      if (user.role === 'ADMINISTRATOR') return true;
+      return !(user.disabledFeatures ?? []).includes(feature);
+    },
+    [user],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, verifyMfa, resendMfa, logout, refresh, can }}>
+    <AuthContext.Provider value={{ user, loading, login, verifyMfa, resendMfa, logout, refresh, can, hasFeature }}>
       {children}
     </AuthContext.Provider>
   );

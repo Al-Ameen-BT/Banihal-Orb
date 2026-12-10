@@ -126,7 +126,9 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                 <span className="font-mono text-xs font-bold text-slate-400">{ticket.ticketNumber}</span>
                 <StatusBadge status={ticket.status} /><PriorityBadge priority={ticket.priority} /><TypeBadge type={ticket.type} />
                 {ticket.labels.includes('escalated') && (
-                  <span className="text-[10px] font-bold text-amber-700 bg-amber-50 ring-1 ring-inset ring-amber-600/15 px-1.5 py-0.5 rounded">ESCALATED</span>
+                  <span className="text-[10px] font-bold text-amber-700 bg-amber-50 ring-1 ring-inset ring-amber-600/15 px-2 py-0.5 rounded">
+                    {user?.role === 'ADMINISTRATOR' ? 'ESCALATED' : 'Escalated to Banihal Technologies'}
+                  </span>
                 )}
               </div>
               <h2 className="text-lg font-bold text-slate-900 mt-1.5 leading-tight">{ticket.title}</h2>
@@ -162,6 +164,13 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                 <Fact label="Client Email" value={
                   <span className="block truncate" title={ticket.customer?.email ?? ''}>{ticket.customer?.email || '—'}</span>} />
                 <Fact label="Contact Person" value={ticket.customer?.contactPerson || '—'} />
+                {ticket.optionalContactEmail && (
+                  <Fact label="Optional Contact Email" value={
+                    <span className="block truncate" title={ticket.optionalContactEmail}>{ticket.optionalContactEmail}</span>} />
+                )}
+                {ticket.optionalContactPhone && (
+                  <Fact label="Optional Contact Phone" value={ticket.optionalContactPhone} />
+                )}
               </div>
 
               {/* Attachments */}

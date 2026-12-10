@@ -2,6 +2,7 @@ import { notify } from '../../notifications/notifications.service';
 import { getTicketDbScope, runWithTicketDb } from '../../../config/ticketDatabase';
 import * as db from '../ticketing.client';
 import { resolveB2bIdentity } from '../identity';
+import { sendTicketStatusEmail } from '../../mail/mail.service';
 import type { TicketDTO } from '../ticketing.types';
 
 // Notifications for ticket assignments and status transitions.
@@ -119,6 +120,15 @@ export async function notifyTicketStatusChanged({
       ...(actor ? { actorId: actor.userId } : {}),
       entityId: ticket.id,
     });
+  }
+
+  if (ticket.optionalContactEmail) {
+    void sendTicketStatusEmail(ticket.optionalContactEmail, {
+      ticketNumber: ticket.ticketNumber,
+      title: ticket.title,
+      oldStatus: formatStatusLabel(oldStatus),
+      newStatus: label,
+    }).catch(() => {});
   }
 }
 

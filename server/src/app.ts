@@ -13,6 +13,7 @@ import { globalRateLimiter } from './middleware/rateLimiter';
 import { authMiddleware } from './middleware/auth.middleware';
 import { tenantMiddleware } from './middleware/tenant.middleware';
 import { requireRole } from './middleware/rbac.middleware';
+import { requireOrgFeature } from './middleware/feature.middleware';
 import { errorHandler } from './middleware/errorHandler';
 
 import authRoutes from './modules/auth/auth.routes';
@@ -119,7 +120,7 @@ app.use('/api', authMiddleware as express.RequestHandler);
 const withTenant = tenantMiddleware as express.RequestHandler;
 app.use('/api/users', withTenant, usersRoutes);
 app.use('/api/organizations', withTenant, orgsRoutes);
-app.use('/api/chat', withTenant, chatRoutes);
+app.use('/api/chat', withTenant, requireOrgFeature('chat'), chatRoutes);
 // Signed /v1 agent API (one-shot role-scoped chat + complaint analytics). Distinct
 // from /api/chat above, which streams the agent's unsigned SSE endpoint.
 app.use('/api/agent', withTenant, agentRoutes);
@@ -129,7 +130,7 @@ app.use('/api/ticketing', withTenant, ticketingRoutes);
 // Org-facing Slack bots — this org's assigned bots + create bot-assigned tickets.
 app.use('/api/bots', withTenant, botsRoutes);
 // Secure AD credential reveal — target user or requesting org-admin only.
-app.use('/api/ad-secrets', withTenant, adSecretsRoutes);
+app.use('/api/ad-secrets', withTenant, requireOrgFeature('credentials'), adSecretsRoutes);
 // Web Push subscriptions — auth only (scoped explicitly by userId/tenantId, so no
 // tenant middleware; PushSubscription is excluded from the tenant Prisma extension).
 app.use('/api/push', pushRoutes);
@@ -138,7 +139,7 @@ app.use('/api/push', pushRoutes);
 // filters by userId, which is what keeps one member out of another's list.
 app.use('/api/notifications', withTenant, notificationsRoutes);
 // Org-facing squid proxy management — tenant-scoped; per-route role guards inside.
-app.use('/api/squid', withTenant, squidRoutes);
+app.use('/api/squid', withTenant, requireOrgFeature('squid'), squidRoutes);
 
 // Retired Orb prototype — use the scoped BanihalOrb change-request API.
 // No tenant scope injected (the two keys carry org identity independently).
