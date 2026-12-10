@@ -1215,7 +1215,7 @@ export default function AdminTicketing() {
   const visibleTabs = useMemo(() => TABS, []);
 
   return (
-    <div className="p-6 sm:p-8 max-w-[1600px] mx-auto space-y-6">
+    <div className="p-4 sm:p-8 pb-24 lg:pb-8 max-w-[1600px] mx-auto space-y-6">
       {user?.role === 'ADMINISTRATOR' ? (
         <PageHeader eyebrow="Ticketing · BanihalOrb" title="BanihalOrb Ticketing"
           subtitle="Manage escalations from client organizations plus tickets." icon={Icons.board({ className: 'w-6 h-6' })} />
