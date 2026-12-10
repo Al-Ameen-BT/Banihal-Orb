@@ -304,8 +304,11 @@ export async function deleteProject(req: Request, res: Response, next: NextFunct
   } catch (err) { next(err); }
 }
 
-export async function listSlas(_req: Request, res: Response, next: NextFunction): Promise<void> {
-  try { res.json({ slas: await service.listSlas() }); } catch (err) { next(err); }
+export async function listSlas(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const customerId = req.user.role === 'ADMINISTRATOR' ? undefined : req.user.customerId;
+    res.json({ slas: await service.listSlas(customerId) });
+  } catch (err) { next(err); }
 }
 
 export async function createSla(req: Request, res: Response, next: NextFunction): Promise<void> {
