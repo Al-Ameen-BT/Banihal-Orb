@@ -84,7 +84,7 @@ export default function CredentialsPage() {
   const deliveries = data ?? [];
 
   return (
-    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']}>
+    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']} platformPermission="credentials.view" feature="credentials">
       <div className="flex h-screen overflow-hidden bg-canvas">
         <Sidebar />
         <main className="flex-1 overflow-y-auto">

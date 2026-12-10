@@ -109,6 +109,10 @@ describe('external-admin route enforcement', () => {
   });
 });
 
+import agentRoutes from '../src/modules/agent/agent.routes';
+import organizationsRoutes from '../src/modules/organizations/organizations.routes';
+import requestsRoutes from '../src/modules/requests/requests.routes';
+
 // Skew: squid-managed infrastructure crosses every tenant, so its staff console is
 // guarded on get=view / mutate=manage exactly like the machine-key registries.
 describe('squid-admin route enforcement', () => {
@@ -117,6 +121,34 @@ describe('squid-admin route enforcement', () => {
   it('splits view from manage across every admin squid route', () => {
     for (const r of all) {
       expect(r.keys, `${r.method} ${r.path}`).toContain(r.method === 'GET' ? 'squid.view' : 'squid.manage');
+    }
+  });
+});
+
+describe('shared tenant route enforcement', () => {
+  it('gates /api/agent routes on nav.chat and tickets.view for platform staff', () => {
+    const all = routes(agentRoutes);
+    expect(all.find((r) => r.method === 'POST' && r.path === '/chat')?.keys).toContain('nav.chat');
+    expect(all.find((r) => r.method === 'GET' && r.path === '/top-complaints')?.keys).toContain('tickets.view');
+  });
+
+  it('gates /api/organizations/me mutations on orgs.manage and /me/services on services.view', () => {
+    const all = routes(organizationsRoutes);
+    expect(all.find((r) => r.method === 'PATCH' && r.path === '/me')?.keys).toContain('orgs.manage');
+    expect(all.find((r) => r.method === 'GET' && r.path === '/me/services')?.keys).toContain('services.view');
+  });
+
+  it('gates /api/requests/org on customer_services.manage for platform staff', () => {
+    const all = routes(requestsRoutes);
+    expect(all.find((r) => r.method === 'GET' && r.path === '/org')?.keys).toContain('customer_services.manage');
+  });
+
+  it('gates /api/saas-admin/slas on tickets.view / tickets.write', () => {
+    const all = routes(saasAdminRoutes);
+    expect(all.find((r) => r.method === 'GET' && r.path === '/slas')?.keys).toContain('tickets.view');
+    for (const m of ['POST', 'PATCH', 'DELETE']) {
+      const r = all.find((x) => x.method === m && x.path.startsWith('/slas'));
+      expect(r?.keys, `${m} /slas`).toContain('tickets.write');
     }
   });
 });

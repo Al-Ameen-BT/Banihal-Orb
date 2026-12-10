@@ -736,7 +736,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
           <div key={f}>
             <FieldLabel htmlFor="tk-assignee">Assignee</FieldLabel>
             <select id="tk-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input">
-              <option value="">— Unassigned (round-robin) —</option>
+              <option value="">— Unassigned —</option>
               {(assignees ?? []).map((a) => (
                 <option key={a.id} value={a.id}>{a.id === ESCALATE_ADMINS_ID ? `⤴ ${a.name}` : staffLabel(a, role)}</option>
               ))}

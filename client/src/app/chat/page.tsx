@@ -192,7 +192,7 @@ function ChatPageInner() {
   }));
 
   return (
-    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']}>
+    <RoleGuard allowedRoles={['USER', 'ORG_ADMIN', 'ADMINISTRATOR']} platformPermission="nav.chat" feature="chat">
       <div className="flex h-screen overflow-hidden bg-canvas">
         <Sidebar />
         <main className="flex-1 flex flex-col overflow-hidden">

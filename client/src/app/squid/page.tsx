@@ -64,7 +64,7 @@ export default function SquidPage() {
       return result;
     }, 'Approval ticket created. The proxy will apply the change after approval and delivery.');
   }
-  return <RoleGuard allowedRoles={['ORG_ADMIN', 'ADMINISTRATOR']}>
+  return <RoleGuard allowedRoles={['ORG_ADMIN', 'ADMINISTRATOR']} platformPermission="squid.view" feature="squid">
     <div className="flex h-screen overflow-hidden bg-canvas"><Sidebar /><main className="flex-1 overflow-y-auto p-5 sm:p-8">
       <div className="mx-auto max-w-6xl space-y-7">
         <header><h1 className="text-2xl font-semibold text-slate-900">Proxy connections</h1><p className="mt-2 max-w-2xl text-sm text-slate-600">Manage proxy connections and submit configuration requests through approval tickets. Hosts collect approved changes through outbound connections.</p></header>

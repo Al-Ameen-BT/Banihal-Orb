@@ -102,9 +102,10 @@ router.delete('/projects/:id', requireRole('ORG_ADMIN', 'ADMINISTRATOR'), requir
 // caller's own store + organization inside the handler — see activityFeed.
 router.get('/activity', staffRead, ticketingController.activityFeed);
 router.get('/slas', staffRead, ticketingController.listSlas);
-router.post('/slas', staffWrite, ticketingController.createSla);
-router.patch('/slas/:id', staffWrite, ticketingController.updateSla);
-router.delete('/slas/:id', staffWrite, ticketingController.deleteSla);
+const platformSlaWrite = [requireRole('ADMINISTRATOR'), requirePermission('tickets.write')];
+router.post('/slas', ...platformSlaWrite, ticketingController.createSla);
+router.patch('/slas/:id', ...platformSlaWrite, ticketingController.updateSla);
+router.delete('/slas/:id', ...platformSlaWrite, ticketingController.deleteSla);
 // Ops-dashboard aggregate. Scoped by the same role→store rule as everything else
 // above, so an ORG_ADMIN's dashboard can only ever aggregate their own store.
 router.get('/dashboard', staffRead, ticketingController.dashboardOverview);

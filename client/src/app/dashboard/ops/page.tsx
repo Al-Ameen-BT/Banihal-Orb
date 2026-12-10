@@ -44,7 +44,7 @@ export default function OpsDashboardPage() {
   });
 
   return (
-    <RoleGuard allowedRoles={['ORG_ADMIN', 'ADMINISTRATOR']}>
+    <RoleGuard allowedRoles={['ORG_ADMIN', 'ADMINISTRATOR']} platformPermission="tickets.view">
       <div className="flex min-h-screen bg-[#F5F7FB]">
         <Sidebar />
         <main className="min-w-0 flex-1 px-6 py-8">

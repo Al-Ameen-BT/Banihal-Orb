@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as requestsController from './requests.controller';
-import { requireRole } from '../../middleware/rbac.middleware';
+import { requireRole, requirePermissionIfPlatform } from '../../middleware/rbac.middleware';
 
 const router = Router();
 
@@ -11,7 +11,7 @@ router.get('/', requestsController.listMyRequests);
 
 // Org-admin view of every ticket in the organization (declared before /:id so it
 // isn't captured as an id param).
-router.get('/org', requireRole('ORG_ADMIN', 'ADMINISTRATOR'), requestsController.listOrgRequests);
+router.get('/org', requireRole('ORG_ADMIN', 'ADMINISTRATOR'), requirePermissionIfPlatform('customer_services.manage'), requestsController.listOrgRequests);
 
 router.get('/:id', requestsController.getMyRequest);
 router.patch('/:id/close', requestsController.closeMyRequest);

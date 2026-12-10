@@ -260,6 +260,9 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                   <span className="block text-[11px] font-medium text-slate-500 mb-1">Assignee</span>
                   <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={!canEdit} className="input !py-1.5 text-xs disabled:opacity-60">
                     <option value="">Unassigned</option>
+                    {ticket.assignee && !staff.some((s) => s.id === ticket.assignee!.id) && (
+                      <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
+                    )}
                     {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
