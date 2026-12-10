@@ -6,9 +6,8 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { authApi } from '@/lib/api';
 import GlowButton from '@/components/ui/GlowButton';
-import AmbientBackdrop from '@/components/ui/AmbientBackdrop';
+import AuthShell from '@/components/auth/AuthShell';
 import { z } from 'zod';
-import BrandLogo from '@/components/ui/BrandLogo';
 
 const ResetPasswordSchema = z.object({
   password: z
@@ -157,26 +156,14 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="min-h-screen flex items-center justify-center px-6">
-      <AmbientBackdrop />
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="w-full max-w-[380px]"
-      >
-        <div className="mb-8 text-center">
-          <div className="flex justify-center mb-6">
-            <BrandLogo height={48} />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-1 tracking-tight">Create new password</h1>
-          <p className="text-sm text-slate-500">Your new password must be different from previous used passwords.</p>
-        </div>
-
-        <Suspense fallback={<div className="card p-6 text-center text-sm text-slate-500">Loading...</div>}>
-          <ResetPasswordForm />
-        </Suspense>
-      </motion.div>
-    </div>
+    <AuthShell
+      variant="recovery"
+      title="Create new password"
+      subtitle="Your new password must be different from previously used passwords."
+    >
+      <Suspense fallback={<div className="card p-6 text-center text-sm text-slate-500">Loading...</div>}>
+        <ResetPasswordForm />
+      </Suspense>
+    </AuthShell>
   );
 }
