@@ -3,6 +3,7 @@ import { prisma } from '../../../config/database';
 import * as db from '../ticketing.client';
 import { resolveTicketActor, resolveB2bIdentity } from '../identity';
 import { notify } from '../../notifications/notifications.service';
+import { sendTicketStatusEmail } from '../../mail/mail.service';
 import { formatStatusLabel } from './ticketNotify';
 
 // ─── Escalation mirror: keep an escalated ticket and its admin copy in step ────
@@ -109,20 +110,37 @@ export async function mirrorFields(ticketId: string, fields: { resolvedMethods?:
   await runWithTicketDb(link.scope, () => db.updateTicketRow(link.ticketId, data));
 }
 
+// Mirror ticket-level attachments added after escalation onto the counterpart ticket.
+export async function mirrorAttachment(ticketId: string, actorId: string, files: UploadedFile[] = []): Promise<void> {
+  if (files.length === 0) return;
+  const from = getTicketDbScope();
+  const link = await findLink(ticketId);
+  if (!link) return;
+
+  const author = await bridgeAuthor(actorId, from, link.scope, link.reporterId);
+  await runWithTicketDb(link.scope, async () => {
+    for (const f of files) await db.addTicketAttachment(link.ticketId, f, author);
+    await db.writeActivity({ type: 'attachment_added', ticketId: link.ticketId, userId: author, description: `${files.length} file(s) attached` });
+  });
+}
+
+export interface AdminTicketChangeMirror {
+  status?: { old: string; new: string };
+  priority?: { old: string; new: string };
+  assigneeId?: string | null;
+}
+
 /**
- * Mirror a platform administrator's status update on an escalated ticket back to
- * the org's source ticket as an activity entry + durable notification (and Web Push).
- * Deliberately does NOT overwrite the source ticket's `status` column.
+ * Sync status, priority, and assignee updates made by a platform administrator
+ * on an escalated ticket back to the org's source ticket, write activity rows,
+ * and notify the org-side reporter, assignee, and watchers on status changes.
  */
-export async function mirrorStatusUpdate(
+export async function mirrorAdminTicketChanges(
   ticketId: string,
   actorId: string,
-  oldStatus: string,
-  newStatus: string,
+  changes: AdminTicketChangeMirror,
 ): Promise<void> {
-  if (oldStatus === newStatus) return;
   if (getTicketDbScope() !== 'admin') return;
-
   const link = await findLink(ticketId);
   if (!link || link.scope !== 'default') return;
 
@@ -131,49 +149,117 @@ export async function mirrorStatusUpdate(
     resolveB2bIdentity(actorId).catch(() => null),
   ]);
 
-  const newLabel = formatStatusLabel(newStatus);
+  let bridgedAssigneeId: string | null | undefined;
+  if (changes.assigneeId !== undefined) {
+    bridgedAssigneeId = changes.assigneeId
+      ? await bridgeAuthor(changes.assigneeId, 'admin', 'default', link.reporterId)
+      : null;
+  }
+
+  const updateData: Record<string, unknown> = {};
+  if (changes.status && changes.status.old !== changes.status.new) {
+    updateData['status'] = changes.status.new;
+    if (changes.status.new === 'completed') updateData['resolvedAt'] = new Date();
+    else if (changes.status.old === 'completed') updateData['resolvedAt'] = null;
+  }
+  if (changes.priority && changes.priority.old !== changes.priority.new) {
+    updateData['priority'] = changes.priority.new;
+  }
+  if (bridgedAssigneeId !== undefined) {
+    updateData['assigneeId'] = bridgedAssigneeId;
+  }
+
+  if (Object.keys(updateData).length === 0) return;
+
   await runWithTicketDb('default', async () => {
-    await db.writeActivity({
-      type: 'updated',
-      ticketId: link.ticketId,
-      userId: bridgedActorId,
-      field: 'escalation_status',
-      oldValue: oldStatus,
-      newValue: newStatus,
-      description: `Platform support updated status: ${formatStatusLabel(oldStatus)} → ${newLabel}`,
-    });
+    await db.updateTicketRow(link.ticketId, updateData);
 
-    const [sourceTicket, watchers] = await Promise.all([
-      db.getTicketById(link.ticketId),
-      db.listWatchers(link.ticketId).catch(() => []),
-    ]);
-    if (!sourceTicket) return;
-
-    const candidateIds = new Set<string>();
-    if (sourceTicket.reporter?.id) candidateIds.add(sourceTicket.reporter.id);
-    if (sourceTicket.assignee?.id) candidateIds.add(sourceTicket.assignee.id);
-    for (const w of watchers) candidateIds.add(w.id);
-
-    const seenUsers = new Set<string>();
-    if (actorB2b) seenUsers.add(actorB2b.userId);
-
-    for (const ticketUserId of candidateIds) {
-      const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
-      if (!recipient || seenUsers.has(recipient.userId)) continue;
-      seenUsers.add(recipient.userId);
-
-      await notify({
-        userId: recipient.userId,
-        customerId: recipient.tenantId,
-        kind: 'ticket_status_changed',
-        title: `${sourceTicket.ticketNumber} support status → ${newLabel}`,
-        body: sourceTicket.title,
-        url: `/ticketing?ticket=${sourceTicket.id}`,
-        ...(actorB2b ? { actorId: actorB2b.userId } : {}),
-        entityId: sourceTicket.id,
+    if (changes.priority && changes.priority.old !== changes.priority.new) {
+      await db.writeActivity({
+        type: 'priority_changed',
+        ticketId: link.ticketId,
+        userId: bridgedActorId,
+        field: 'priority',
+        oldValue: changes.priority.old,
+        newValue: changes.priority.new,
       });
     }
+
+    if (bridgedAssigneeId !== undefined) {
+      await db.writeActivity({
+        type: 'assigned',
+        ticketId: link.ticketId,
+        userId: bridgedActorId,
+        field: 'assigneeId',
+        newValue: bridgedAssigneeId,
+        description: bridgedAssigneeId ? 'Assigned by Banihal Technologies' : 'Unassigned by Banihal Technologies',
+      });
+    }
+
+    if (changes.status && changes.status.old !== changes.status.new) {
+      const newLabel = formatStatusLabel(changes.status.new);
+      await db.writeActivity({
+        type: 'status_changed',
+        ticketId: link.ticketId,
+        userId: bridgedActorId,
+        field: 'status',
+        oldValue: changes.status.old,
+        newValue: changes.status.new,
+        description: `Banihal Technologies updated status: ${formatStatusLabel(changes.status.old)} → ${newLabel}`,
+      });
+
+      const [sourceTicket, watchers] = await Promise.all([
+        db.getTicketById(link.ticketId),
+        db.listWatchers(link.ticketId).catch(() => []),
+      ]);
+      if (!sourceTicket) return;
+
+      const candidateIds = new Set<string>();
+      if (sourceTicket.reporter?.id) candidateIds.add(sourceTicket.reporter.id);
+      if (sourceTicket.assignee?.id) candidateIds.add(sourceTicket.assignee.id);
+      for (const w of watchers) candidateIds.add(w.id);
+
+      const seenUsers = new Set<string>();
+      if (actorB2b) seenUsers.add(actorB2b.userId);
+
+      for (const ticketUserId of candidateIds) {
+        const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
+        if (!recipient || seenUsers.has(recipient.userId)) continue;
+        seenUsers.add(recipient.userId);
+
+        await notify({
+          userId: recipient.userId,
+          customerId: recipient.tenantId,
+          kind: 'ticket_status_changed',
+          title: `${sourceTicket.ticketNumber} status → ${newLabel}`,
+          body: sourceTicket.title,
+          url: `/ticketing?ticket=${sourceTicket.id}`,
+          ...(actorB2b ? { actorId: actorB2b.userId } : {}),
+          entityId: sourceTicket.id,
+        });
+      }
+
+      if (sourceTicket.optionalContactEmail) {
+        void sendTicketStatusEmail(sourceTicket.optionalContactEmail, {
+          ticketNumber: sourceTicket.ticketNumber,
+          title: sourceTicket.title,
+          oldStatus: formatStatusLabel(changes.status.old),
+          newStatus: newLabel,
+        }).catch(() => {});
+      }
+    }
   });
+}
+
+/** Backwards-compatible status-only wrapper. */
+export async function mirrorStatusUpdate(
+  ticketId: string,
+  actorId: string,
+  oldStatus: string,
+  newStatus: string,
+): Promise<void> {
+  if (oldStatus === newStatus) return;
+  return mirrorAdminTicketChanges(ticketId, actorId, { status: { old: oldStatus, new: newStatus } });
 }
 
 // Mirroring must never fail the user's own action — it is a best-effort side effect.

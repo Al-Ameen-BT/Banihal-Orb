@@ -63,6 +63,15 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Minimal network pass-through fetch handler for PWA installability without caching API responses.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  event.respondWith(fetch(req));
+});
+
 // ─── push: render the OS notification ────────────────────────────────────────
 self.addEventListener('push', (event) => {
   let payload = {};

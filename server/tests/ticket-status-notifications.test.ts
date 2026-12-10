@@ -16,16 +16,17 @@ vi.mock('../src/modules/notifications/notifications.service', () => ({
 
 const listWatchersMock = vi.fn().mockResolvedValue([]);
 const writeActivityMock = vi.fn().mockResolvedValue(undefined);
+const updateTicketRowMock = vi.fn().mockResolvedValue(undefined);
 const getTicketByIdMock = vi.fn();
 vi.mock('../src/modules/ticketing/ticketing.client', () => ({
   BOT_EMAIL_DOMAIN: '@bot.banihalorb.local',
   listWatchers: (...args: unknown[]) => listWatchersMock(...args),
   writeActivity: (...args: unknown[]) => writeActivityMock(...args),
   getTicketById: (...args: unknown[]) => getTicketByIdMock(...args),
-  getOrCreateUserByEmail: vi.fn(),
+  getOrCreateUserByEmail: vi.fn().mockResolvedValue('default-support-user'),
   createComment: vi.fn(),
   addCommentAttachment: vi.fn(),
-  updateTicketRow: vi.fn(),
+  updateTicketRow: (...args: unknown[]) => updateTicketRowMock(...args),
 }));
 
 const resolveB2bIdentityMock = vi.fn();
@@ -108,6 +109,7 @@ beforeEach(() => {
   notifyMock.mockClear();
   listWatchersMock.mockReset().mockResolvedValue([]);
   writeActivityMock.mockClear();
+  updateTicketRowMock.mockClear();
   getTicketByIdMock.mockReset();
   resolveB2bIdentityMock.mockReset();
   resolveTicketActorMock.mockReset();
@@ -197,10 +199,13 @@ describe('ticket status & assignment notifications', () => {
 
     await mirrorStatusUpdate('adm-tkt-9', 'adm-actor', 'in_progress', 'completed');
 
+    expect(updateTicketRowMock).toHaveBeenCalledWith('tkt-1', expect.objectContaining({
+      status: 'completed',
+    }));
     expect(writeActivityMock).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'updated',
+      type: 'status_changed',
       ticketId: 'tkt-1',
-      field: 'escalation_status',
+      field: 'status',
       oldValue: 'in_progress',
       newValue: 'completed',
     }));
@@ -209,7 +214,7 @@ describe('ticket status & assignment notifications', () => {
       userId: 'b2b-alice',
       customerId: 'org-acme',
       kind: 'ticket_status_changed',
-      title: 'TKT-ACME-001 support status → Completed',
+      title: 'TKT-ACME-001 status → Completed',
       url: '/ticketing?ticket=tkt-1',
     }));
   });

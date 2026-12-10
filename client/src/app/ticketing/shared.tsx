@@ -14,8 +14,7 @@ import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType
 
 // ─── Option sets ──────────────────────────────────────────────────────────────
 export const TICKET_TYPES: { value: TicketType; label: string }[] = [
-  { value: 'task', label: 'Task' }, { value: 'bug', label: 'Bug' },
-  { value: 'story', label: 'Story' }, { value: 'feature', label: 'Feature' },
+  { value: 'task', label: 'Task' },
 ];
 export const PRIORITY_OPTIONS: { value: TicketPriority; label: string }[] = [
   { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' },
@@ -423,7 +422,7 @@ export function AttachmentGrid({ attachments, size = 'md' }: { attachments: AnyA
 }
 
 // ─── Create ticket form (role-driven field set) ──────────────────────────────────
-type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'client' | 'clientEmail' | 'contact' | 'branch' | 'onSite' | 'labels';
+type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'client' | 'clientEmail' | 'contact' | 'branch' | 'optionalContactEmail' | 'optionalContactPhone' | 'onSite' | 'labels';
 // 'client', 'clientEmail' + 'contact' are ADMINISTRATOR-only — they read/write the admin
 // store's Customers table, which org-level roles must not reach (also enforced server-side:
 // the controller strips those fields for any other role).
@@ -435,11 +434,11 @@ type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'clie
 // here AND checking that parity — nothing else in this file decides the layout.
 //
 //   full: project / type / priority ... onSite ... labels
-//   rows: status | assignee, client | clientEmail, contact | branch
+//   rows: status | assignee, client | clientEmail, contact | branch, optionalContactEmail | optionalContactPhone
 const ROLE_FIELDS: Record<Role, FormField[]> = {
-  USER:          ['project', 'type', 'priority'],
-  ORG_ADMIN:     ['project', 'type', 'priority', 'status', 'assignee', 'labels'],
-  ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'onSite', 'labels'],
+  USER:          ['project', 'type', 'priority', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
+  ORG_ADMIN:     ['project', 'type', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'labels'],
+  ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'onSite', 'labels'],
 };
 
 // How an assignee / staff option is labelled, for every pool in the ticketing UI.
@@ -523,7 +522,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const [description, setDescription] = useState('');
   const [projectId, setProjectId] = useState('');
   const [type, setType] = useState<TicketType>('task');
-  const [priority, setPriority] = useState<TicketPriority>('medium');
+  const [priority, setPriority] = useState<TicketPriority>('low');
   const [status, setStatus] = useState<TicketStatus>('todo');
   const [assigneeId, setAssigneeId] = useState('');
   const [customerId, setCustomerId] = useState('');
@@ -533,6 +532,8 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const [prefilledContact, setPrefilledContact] = useState('');
   const [prefilledEmail, setPrefilledEmail] = useState('');
   const [branch, setBranch] = useState('');
+  const [optionalContactEmail, setOptionalContactEmail] = useState('');
+  const [optionalContactPhone, setOptionalContactPhone] = useState('');
   const [onSite, setOnSite] = useState(false);
   const [labelsText, setLabelsText] = useState('');
   const [images, setImages] = useState<File[]>([]);
@@ -589,7 +590,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const setBotVal = (key: string, v: unknown) => setBotValues((p) => ({ ...p, [key]: v }));
 
   function resetForm() {
-    setTitle(''); setDescription(''); setProjectId(''); setType('task'); setPriority('medium');
+    setTitle(''); setDescription(''); setProjectId(''); setType('task'); setPriority('low');
     setStatus('todo'); setAssigneeId(''); setBranch(''); setOnSite(false); setError(null);
     setCustomerId(''); setClientEmail(''); setPrefilledEmail(''); setContactPerson(''); setPrefilledContact('');
     setLabelsText('');
@@ -643,6 +644,8 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
           ...(has('contact') && customerId && contactPerson.trim() !== prefilledContact.trim()
             ? { contactPerson: contactPerson.trim() || null } : {}),
           ...(has('branch') ? { branch: branch.trim() || null } : {}),
+          ...(has('optionalContactEmail') && optionalContactEmail.trim() ? { optionalContactEmail: optionalContactEmail.trim() } : {}),
+          ...(has('optionalContactPhone') && optionalContactPhone.trim() ? { optionalContactPhone: optionalContactPhone.trim() } : {}),
           ...(has('onSite') ? { onSiteSupportRequired: onSite } : {}),
           // Both caps mirror the server's schema (labels: array(string.max(60)).max(30)).
           // Only the count was capped here, so a single long label failed the WHOLE
@@ -790,9 +793,23 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
         );
       case 'branch':
         return (
-          <div key={f}>
+          <div key={f} className={role === 'ADMINISTRATOR' ? undefined : 'sm:col-span-2'}>
             <FieldLabel htmlFor="tk-branch">Branch</FieldLabel>
-            <input id="tk-branch" value={branch} onChange={(e) => setBranch(e.target.value)} maxLength={255} className="input" placeholder="e.g. release/2.1" />
+            <input id="tk-branch" value={branch} onChange={(e) => setBranch(e.target.value)} maxLength={255} className="input" placeholder="e.g. Head Office / Chennai Branch" />
+          </div>
+        );
+      case 'optionalContactEmail':
+        return (
+          <div key={f}>
+            <FieldLabel htmlFor="tk-opt-email">Optional contact email</FieldLabel>
+            <input id="tk-opt-email" type="email" value={optionalContactEmail} onChange={(e) => setOptionalContactEmail(e.target.value)} maxLength={255} className="input" placeholder="status-updates@company.com" />
+          </div>
+        );
+      case 'optionalContactPhone':
+        return (
+          <div key={f}>
+            <FieldLabel htmlFor="tk-opt-phone">Optional contact phone</FieldLabel>
+            <input id="tk-opt-phone" type="tel" value={optionalContactPhone} onChange={(e) => setOptionalContactPhone(e.target.value)} maxLength={50} className="input" placeholder="+91 98765 43210" />
           </div>
         );
       case 'onSite':
@@ -991,8 +1008,9 @@ export function useTicketAssignees(enabled = true) {
  *     ticket, an intern with no write permission) gets no edit controls. Comments
  *     are NOT gated here and stay open for every viewer.
  */
-export function useCanEditTicket(ticket: Pick<TicketDTO, 'reporter' | 'assignee'> | undefined, user: { role?: Role; email?: string; permissions?: string[] } | undefined | null): boolean {
+export function useCanEditTicket(ticket: Pick<TicketDTO, 'reporter' | 'assignee' | 'labels'> | undefined, user: { role?: Role; email?: string; permissions?: string[] } | undefined | null): boolean {
   if (!ticket || !user) return false;
+  if (user.role !== 'ADMINISTRATOR' && ticket.labels?.includes('escalated')) return false;
   if (user.role === 'ORG_ADMIN') return true;
   const owns = (person: PersonRef | null): boolean =>
     !!person?.email && !!user.email && person.email.toLowerCase() === user.email.toLowerCase();

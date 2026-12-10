@@ -37,7 +37,7 @@ export const CreateTicketSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().min(1).max(10_000),
   type: TypeEnum.default('task'),
-  priority: PriorityEnum.default('medium'),
+  priority: PriorityEnum.default('low'),
   status: StatusEnum.default('todo'),
   projectId: z.string().uuid(),
   assigneeId: z.string().uuid().nullable().optional(),
@@ -56,6 +56,8 @@ export const CreateTicketSchema = z.object({
   dueDate: z.string().datetime().nullable().optional(),
   labels: z.array(z.string().max(60)).max(30).optional(),
   branch: z.string().max(255).nullable().optional(),
+  optionalContactEmail: z.string().trim().email().max(255).nullable().optional(),
+  optionalContactPhone: z.string().trim().max(50).nullable().optional(),
   onSiteSupportRequired: z.coerce.boolean().optional(),
   // ORG_ADMIN only: chose the "Banihal Support" (auto-escalation) assignee. The ticket
   // is created unassigned in the org store, then auto-escalated to the platform
