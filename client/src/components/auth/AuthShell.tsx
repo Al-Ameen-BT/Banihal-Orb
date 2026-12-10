@@ -7,21 +7,6 @@ import { PasswordRecoveryIllustration } from './AuthIllustrations';
 
 export type AuthVariant = 'login' | 'signup' | 'recovery';
 
-const VARIANT_COPY: Record<AuthVariant, { heading: string; caption: string }> = {
-  login: {
-    heading: 'Multi-tenant Security Operations',
-    caption: 'Manage tickets, proxy policies, and organization access from one unified console.',
-  },
-  signup: {
-    heading: 'Onboard Your Organization',
-    caption: 'Automatic domain matching, role-based access, and instant ticketing collaboration.',
-  },
-  recovery: {
-    heading: 'Protected Account Access',
-    caption: 'Time-limited verification and encrypted recovery keep your workspace secure.',
-  },
-};
-
 export default function AuthShell({
   variant,
   title,
@@ -35,63 +20,77 @@ export default function AuthShell({
   topSlot?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const copy = VARIANT_COPY[variant];
-
   return (
-    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 bg-white overflow-x-hidden">
-      {/* Left: Full-bleed blended illustration pane */}
-      <div className="hidden lg:flex relative flex-col items-center justify-center px-12 py-12 bg-gradient-to-br from-[#EAF2FF] via-[#F4F8FF] to-white overflow-hidden">
-        {/* Soft ambient radial glow */}
-        <div
-          className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-200/30 blur-3xl"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-24 right-8 w-80 h-80 rounded-full bg-indigo-100/40 blur-3xl"
-          aria-hidden="true"
-        />
+    <div className="relative min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#F4F8FF] via-white to-[#F7FAFF] overflow-hidden">
+      {/* Top-left subtle dot-matrix accent */}
+      <div className="pointer-events-none absolute top-8 left-8 hidden sm:grid grid-cols-5 gap-2 opacity-40" aria-hidden="true">
+        {Array.from({ length: 20 }).map((_, i) => (
+          <span key={i} className="w-1.5 h-1.5 rounded-full bg-blue-300" />
+        ))}
+      </div>
 
+      {/* Top-right soft corner arc */}
+      <div
+        className="pointer-events-none absolute -top-28 -right-28 w-80 h-80 rounded-full bg-gradient-to-bl from-blue-100/70 via-blue-50/40 to-transparent"
+        aria-hidden="true"
+      />
+
+      {/* Bottom-left sweeping wave accent */}
+      <svg
+        viewBox="0 0 1440 220"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute bottom-0 left-0 w-full h-32 sm:h-44 text-blue-100/60"
+        aria-hidden="true"
+      >
+        <path
+          d="M0,120 C240,210 480,190 780,125 C1040,68 1260,95 1440,145 L1440,220 L0,220 Z"
+          fill="currentColor"
+          opacity="0.55"
+        />
+        <path
+          d="M0,165 C280,115 560,215 920,175 C1150,150 1320,175 1440,195 L1440,220 L0,220 Z"
+          fill="currentColor"
+          opacity="0.35"
+        />
+      </svg>
+
+      {/* Unified two-column content stage */}
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 py-10 grid grid-cols-1 lg:grid-cols-2 items-center gap-10 lg:gap-14">
+        {/* Left: Clean blended illustration */}
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.35, ease: [0.4, 0, 0.2, 1] }}
-          className="relative z-10 flex flex-col items-center max-w-lg w-full"
+          className="hidden lg:flex items-center justify-center"
         >
           {variant === 'login' && (
             <img
               src="/auth-login.png"
               alt="BanihalOrb security operations console"
-              className="w-full max-w-[460px] h-auto object-contain mix-blend-multiply select-none"
+              className="w-full max-w-[490px] h-auto object-contain mix-blend-multiply select-none"
             />
           )}
           {variant === 'signup' && (
             <img
               src="/auth-signup.png"
               alt="Onboard your organization to BanihalOrb"
-              className="w-full max-w-[460px] h-auto object-contain mix-blend-multiply select-none"
+              className="w-full max-w-[490px] h-auto object-contain mix-blend-multiply select-none"
             />
           )}
           {variant === 'recovery' && <PasswordRecoveryIllustration />}
-
-          <div className="mt-6 text-center max-w-sm">
-            <p className="text-base font-semibold text-slate-800">{copy.heading}</p>
-            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">{copy.caption}</p>
-          </div>
         </motion.div>
-      </div>
 
-      {/* Right: Seamless form pane */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        className="flex flex-col justify-center px-6 sm:px-12 lg:px-16 py-10 bg-white"
-      >
-        <div className="w-full max-w-[400px] mx-auto">
-          {topSlot && <div className="flex justify-center mb-6">{topSlot}</div>}
+        {/* Right: Brand + heading + form */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+          className="w-full max-w-[400px] mx-auto"
+        >
+          {topSlot && <div className="flex justify-center mb-5">{topSlot}</div>}
 
           {(title || subtitle) && (
-            <div className="mb-7 text-center">
+            <div className="mb-6 text-center">
               <div className="flex justify-center mb-5">
                 <BrandLogo height={44} />
               </div>
@@ -101,8 +100,8 @@ export default function AuthShell({
           )}
 
           {children}
-        </div>
-      </motion.div>
+        </motion.div>
+      </div>
     </div>
   );
 }
