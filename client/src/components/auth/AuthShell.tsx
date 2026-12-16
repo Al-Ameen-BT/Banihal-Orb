@@ -97,11 +97,12 @@ export default function AuthShell({
               </div>
               {title && <h1 className="text-2xl font-bold text-slate-900 mb-1 tracking-tight">{title}</h1>}
               {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
-              <SupportPhone className="mt-3" />
             </div>
           )}
 
           {children}
+
+          <SupportPhone variant="card" className="mt-5" />
         </motion.div>
       </div>
     </div>

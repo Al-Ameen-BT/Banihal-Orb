@@ -201,18 +201,19 @@ export default function Sidebar() {
             : <UserNotifications />}
         </div>
 
-        <SupportPhone className="flex w-full" />
-
-        {/* Sign out */}
-        <button
-          onClick={() => void logout()}
-          className="flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors duration-150 cursor-pointer"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d={icons.logout} />
-          </svg>
-          Sign out
-        </button>
+        {/* Support + sign out */}
+        <div>
+          <SupportPhone variant="row" />
+          <button
+            onClick={() => void logout()}
+            className="flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors duration-150 cursor-pointer"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d={icons.logout} />
+            </svg>
+            Sign out
+          </button>
+        </div>
         <p className="px-3 text-xs text-slate-500" aria-label="Application version">Version {process.env.NEXT_PUBLIC_PRODUCT_VERSION}</p>
       </div>
     </>
