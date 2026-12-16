@@ -201,9 +201,7 @@ export default function Sidebar() {
             : <UserNotifications />}
         </div>
 
-        <div className="flex justify-center py-1">
-          <SupportPhone />
-        </div>
+        <SupportPhone className="flex w-full" />
 
         {/* Sign out */}
         <button
