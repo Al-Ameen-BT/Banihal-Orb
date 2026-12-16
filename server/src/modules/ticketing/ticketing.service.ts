@@ -207,7 +207,7 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
     ...(input.branch !== undefined ? { branch: input.branch } : {}),
     ...(input.onSiteSupportRequired !== undefined ? { onSiteSupportRequired: input.onSiteSupportRequired } : {}),
     ...(input.reasonForDelay !== undefined ? { reasonForDelay: input.reasonForDelay } : {}),
-    ...(input.resolvedMethods !== undefined ? { resolvedMethods: input.resolvedMethods } : {}),
+    ...(input.resolvedMethods !== undefined && getTicketDbScope() === 'admin' ? { resolvedMethods: input.resolvedMethods } : {}),
     ...patch,
     ...resolvedOnComplete,
     ...clearedOnReopen,
@@ -215,13 +215,10 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
 
   await db.updateTicketRow(id, data);
 
-  // An escalated ticket exists twice, in two databases — keep the resolution notes
-  // in step so the requester sees how it was resolved and why it was delayed.
-  if (input.resolvedMethods !== undefined || input.reasonForDelay !== undefined) {
-    mirrorInBackground(() => mirrorFields(id, {
-      ...(input.resolvedMethods !== undefined ? { resolvedMethods: input.resolvedMethods } : {}),
-      ...(input.reasonForDelay !== undefined ? { reasonForDelay: input.reasonForDelay } : {}),
-    }));
+  // An escalated ticket exists twice, in two databases — keep the delay reason in step.
+  // Resolved methods stay on the platform side and are never mirrored.
+  if (input.reasonForDelay !== undefined) {
+    mirrorInBackground(() => mirrorFields(id, { reasonForDelay: input.reasonForDelay }));
   }
 
   // Typed activity log for the meaningful transitions.

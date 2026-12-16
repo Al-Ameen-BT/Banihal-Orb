@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { roleBadgeFor } from '@/lib/display';
 import { UserNotifications, OrgNotifications, AdminNotifications } from './NotificationBell';
 import Image from 'next/image';
+import SupportPhone from '@/components/SupportPhone';
 import BrandLogo from '@/components/ui/BrandLogo';
 
 export const icons = {
@@ -199,6 +200,8 @@ export default function Sidebar() {
             : isOrgAdmin ? <OrgNotifications />
             : <UserNotifications />}
         </div>
+
+        <SupportPhone className="px-3" />
 
         {/* Sign out */}
         <button

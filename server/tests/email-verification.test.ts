@@ -19,6 +19,7 @@ const db = {
       id: 'c1', name: 'Acme', mailId: 'a@b.com', contactPerson: 'A', domain: 'b.com', approved: true,
     }),
   },
+  pushSubscription: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   refreshToken: {
     findMany: vi.fn().mockResolvedValue([]),
     findFirst: vi.fn().mockResolvedValue(null),      // no competing active session
@@ -146,5 +147,6 @@ describe('initiateLogin — verification gate', () => {
     db.user.findUnique.mockResolvedValue(await user(new Date()));
     await expect(auth.initiateLogin({ email: 'a@b.com', password: 'pw' } as never))
       .resolves.toMatchObject({ mfaRequired: false });
+    expect(db.pushSubscription.deleteMany).toHaveBeenCalled(); // a new session drops old devices
   });
 });

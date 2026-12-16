@@ -225,6 +225,7 @@ export interface TicketDTO {
   reasonForDelay: string | null;
   resolvedMethods: string | null;
   resolvedAt: string | null;
+  escalatedAt: string | null;
   sla: { id: string; name: string; responseTime: number; resolutionTime: number; timeUnit: string } | null;
   slaStatus: SlaStatus;
   slaRemainingSeconds: number | null;
@@ -373,6 +374,7 @@ export interface ReportTicketRow {
   pausedTime: string | null;
   totalPausedTime: number;
   resolvedAt: string | null;
+  escalatedAt: string | null;
   /** Effective seconds from createdAt to resolvedAt, minus paused time. Null while open. */
   resolutionSeconds: number | null;
   slaName: string | null;

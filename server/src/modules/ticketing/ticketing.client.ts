@@ -1,6 +1,6 @@
 import type { enum_Activities_type } from '@prisma/ticket-client';
 import { prisma } from '../../config/database';
-import { runWithTicketDb, ticketPrisma, getTicketDb } from '../../config/ticketDatabase';
+import { runWithTicketDb, ticketPrisma, getTicketDb, getTicketDbScope } from '../../config/ticketDatabase';
 import { evaluateSla, evaluateResponseSla, convertToSeconds, type TimeUnit } from './services/slaService';
 import type {
   TicketDTO, ProjectDTO, SlaDTO, TicketFilters, PersonRef,
@@ -23,6 +23,7 @@ const ticketInclude = {
   Customers: { select: { id: true, name: true, email: true, contactPerson: true } },
   SLAs: { select: { id: true, name: true, responseTime: true, resolutionTime: true, timeUnit: true } },
   _count: { select: { Comments: true, TicketAttachments: true, TicketWatchers: true } },
+  Activities: { where: { field: 'escalated' }, select: { createdAt: true }, take: 1 },
 } as const;
 
 type TicketRow = Awaited<ReturnType<typeof ticketPrisma.tickets.findFirstOrThrow<{ include: typeof ticketInclude }>>>;
@@ -77,7 +78,10 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
     optionalContactPhone: phoneLabel ? phoneLabel.slice(CONTACT_PHONE_PREFIX.length) : null,
     onSiteSupportRequired: row.onSiteSupportRequired,
     reasonForDelay: row.reasonForDelay,
-    resolvedMethods: row.resolvedMethods,
+    // Platform-only: never leaves the server for an organization.
+    resolvedMethods: getTicketDbScope() === 'admin' ? row.resolvedMethods : null,
+    // The admin copy is created by escalating; the source records it as an activity.
+    escalatedAt: (row.labels.some((l) => l.startsWith('src:')) ? row.createdAt : row.Activities[0]?.createdAt)?.toISOString() ?? null,
     resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
     sla,
     slaStatus: resolutionSla.status,
@@ -890,6 +894,7 @@ export interface ReportTicketRow {
   createdAt: string; updatedAt: string; dueDate: string | null;
   pausedTime: string | null; totalPausedTime: number;
   resolvedAt: string | null;
+  escalatedAt: string | null;
   /** Effective seconds from createdAt to resolvedAt, minus accumulated paused time. Null while open. */
   resolutionSeconds: number | null;
   slaName: string | null; slaResolutionSeconds: number | null;
@@ -929,6 +934,7 @@ createdAt: true, updatedAt: true, dueDate: true, pausedTime: true, totalPausedTi
       Users_Tickets_assigneeIdToUsers: userSel,
       Customers: { select: { name: true } },
       SLAs: { select: { name: true, resolutionTime: true, timeUnit: true } },
+      Activities: ticketInclude.Activities,
     },
     orderBy: { createdAt: 'desc' },
     take: REPORT_ROW_CAP + 1,
@@ -961,6 +967,7 @@ createdAt: true, updatedAt: true, dueDate: true, pausedTime: true, totalPausedTi
         dueDate: r.dueDate?.toISOString() ?? null,
         pausedTime: r.pausedTime?.toISOString() ?? null, totalPausedTime: r.totalPausedTime,
         resolvedAt: r.resolvedAt?.toISOString() ?? null,
+        escalatedAt: (r.labels.some((l) => l.startsWith('src:')) ? r.createdAt : r.Activities[0]?.createdAt)?.toISOString() ?? null,
         resolutionSeconds: r.resolvedAt
           ? Math.max(0, (r.resolvedAt.getTime() - r.createdAt.getTime()) / 1000 - (r.totalPausedTime ?? 0))
           : null,

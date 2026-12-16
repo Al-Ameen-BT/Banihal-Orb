@@ -18,7 +18,7 @@ import {
   priorityCls, timeAgo, STATUS_OPTIONS, PRIORITY_OPTIONS, staffLabel, apiErrorMessage,
   TicketActionsMenu, EditTicketModal, useTicketProjects, useTicketAssignees,
   useCanEditTicket, type TicketMenuAction,
-  Modal, ESCALATE_ADMINS_ID, fmtDate, type TicketCustomer,
+  Modal, ESCALATE_ADMINS_ID, fmtDate, fmtDateTime, OrgNumberTag, type TicketCustomer,
 } from './shared';
 import AdminTicketDetail from './AdminTicketDetail';
 import type { TicketDTO, TicketProject, TicketSla, TicketStats, TicketAnalytics, TicketReport, TicketReportType, ReportTicketRow, TicketStatus, TicketPriority, TicketActivityLogRow } from '@/lib/schemas';
@@ -260,12 +260,13 @@ function AdminTicketCard({ ticket, onOpen, onEdit }: {
   ];
   return (
     <div onClick={onOpen}
-      className="card p-4 cursor-pointer hover:shadow-card-hover hover:border-slate-300 transition-all">
+      className={`card p-4 cursor-pointer hover:shadow-card-hover transition-all ${user?.role === 'ADMINISTRATOR' && ticket.labels.includes('escalated') ? 'border-amber-300 bg-amber-50/40' : 'hover:border-slate-300'}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-mono text-[10px] font-bold text-slate-400">{ticket.ticketNumber}</span>
             <StatusBadge status={ticket.status} /><PriorityBadge priority={ticket.priority} /><TypeBadge type={ticket.type} />
+            <OrgNumberTag ticket={ticket} />
           </div>
           <p className="text-sm font-semibold text-slate-900 leading-snug mt-1.5 line-clamp-2">{ticket.title}</p>
           <div className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-500 flex-wrap">
@@ -274,12 +275,18 @@ function AdminTicketCard({ ticket, onOpen, onEdit }: {
               <span className="truncate max-w-[180px] font-medium text-slate-600">{orgOf(ticket)}</span>
             </span>
             <span className="text-slate-300">·</span>
-            <span className="text-slate-400">Created {timeAgo(ticket.createdAt)}</span>
+            <span className="text-slate-400">Created {fmtDateTime(ticket.createdAt)}</span>
+            {ticket.escalatedAt && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span className="text-amber-700 font-semibold">Escalated {fmtDateTime(ticket.escalatedAt)}</span>
+              </>
+            )}
             {ticket.status === 'completed' && (
               <>
                 <span className="text-slate-300">·</span>
-                <span className="text-emerald-600 font-semibold" title={ticket.resolvedAt ? fmtDate(ticket.resolvedAt) : undefined}>
-                  Resolved {ticket.resolvedAt ? timeAgo(ticket.resolvedAt) : '—'}
+                <span className="text-emerald-600 font-semibold" >
+                  Resolved {ticket.resolvedAt ? fmtDateTime(ticket.resolvedAt) : '—'}
                 </span>
               </>
             )}
@@ -907,10 +914,12 @@ const REPORT_FIELDS: ReportField[] = [
   { key: 'reporterName', label: 'Reporter', value: (t) => t.reporterName ?? '' },
   { key: 'reporterEmail', label: 'Reporter email', value: (t) => t.reporterEmail ?? '' },
   { key: 'assigneeName', label: 'Assignee', value: (t) => t.assigneeName ?? 'Unassigned' },
-  { key: 'createdAt', label: 'Created', value: (t) => new Date(t.createdAt), render: (t) => timeAgo(t.createdAt) },
+  { key: 'createdAt', label: 'Created', value: (t) => new Date(t.createdAt), render: (t) => fmtDateTime(t.createdAt) },
   { key: 'updatedAt', label: 'Updated', value: (t) => new Date(t.updatedAt), render: (t) => timeAgo(t.updatedAt) },
   { key: 'resolvedAt', label: 'Resolved', value: (t) => (t.resolvedAt ? new Date(t.resolvedAt) : null),
-    render: (t) => (t.resolvedAt ? fmtDate(t.resolvedAt) : '—') },
+    render: (t) => (t.resolvedAt ? fmtDateTime(t.resolvedAt) : '—') },
+  { key: 'escalatedAt', label: 'Escalated', value: (t) => (t.escalatedAt ? new Date(t.escalatedAt) : null),
+    render: (t) => (t.escalatedAt ? fmtDateTime(t.escalatedAt) : '—') },
   { key: 'dueDate', label: 'Due', value: (t) => (t.dueDate ? new Date(t.dueDate) : null),
     render: (t) => (t.dueDate ? fmtDate(t.dueDate) : '—') },
   { key: 'slaName', label: 'SLA policy', value: (t) => t.slaName ?? '' },
@@ -958,7 +967,8 @@ function ReportsTab() {
   // own organization's anyway, which is why the filter is meaningless for them.
   const isPlatformAdmin = user?.role === 'ADMINISTRATOR';
 
-  const [type, setType] = useState<TicketReportType>('client');
+  const [type, setType] = useState<TicketReportType>(isPlatformAdmin ? 'client' : 'overall');
+  const reportTypes = REPORT_TYPES.filter((r) => isPlatformAdmin || r.value === 'overall' || r.value === 'assignee');
   const [customerId, setCustomerId] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
   const [from, setFrom] = useState('');
@@ -1061,7 +1071,7 @@ function ReportsTab() {
         <div>
           <label htmlFor="rep-type" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Report Type</label>
           <select id="rep-type" value={type} onChange={(e) => setType(e.target.value as TicketReportType)} className="input !py-1.5 text-xs w-auto">
-            {REPORT_TYPES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            {reportTypes.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         </div>
 
