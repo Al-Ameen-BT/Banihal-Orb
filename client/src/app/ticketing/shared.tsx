@@ -196,6 +196,16 @@ export function Person({ person, fallback = '—' }: {
 export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+export function fmtDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+/** The organization's own ticket number; only the platform's escalated copy carries it. */
+export function OrgNumberTag({ ticket }: { ticket: Pick<TicketDTO, 'labels'> }) {
+  const n = ticket.labels.find((l) => l.startsWith('src:'))?.slice(4);
+  return n ? (
+    <span className="font-mono text-[10px] font-bold text-amber-800 bg-amber-100 ring-1 ring-inset ring-amber-600/30 px-2 py-0.5 rounded">Org #{n}</span>
+  ) : null;
+}
 export function timeAgo(iso: string): string {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
   if (diff < 60) return 'just now';
@@ -314,6 +324,7 @@ export function TicketCard({ ticket, onClick }: { ticket: TicketDTO; onClick?: (
       <span className={`absolute left-0 inset-y-0 w-1 ${cfg.bar}`} />
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-[10px] font-bold text-slate-400">{ticket.ticketNumber}</span>
+        <OrgNumberTag ticket={ticket} />
         <PriorityBadge priority={ticket.priority} />
       </div>
       <p className="text-[13px] font-semibold text-slate-900 leading-snug mt-1.5 line-clamp-2">{ticket.title}</p>

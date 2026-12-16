@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import GlowButton from '@/components/ui/GlowButton';
 import {
   Modal, StatusBadge, PriorityBadge, TypeBadge, SlaBar, Avatar, Icons,
-  STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDate, timeAgo, AttachmentGrid, Person, ACCEPTED_IMAGE_ACCEPT,
+  STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDateTime, OrgNumberTag, timeAgo, AttachmentGrid, Person, ACCEPTED_IMAGE_ACCEPT,
   TicketActionsMenu, EditTicketModal, MentionTextarea, CommentBody,
   useMentionCandidates, useCanEditTicket, useTicketAssignees,
 } from './shared';
@@ -125,6 +125,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono text-xs font-bold text-slate-400">{ticket.ticketNumber}</span>
                 <StatusBadge status={ticket.status} /><PriorityBadge priority={ticket.priority} /><TypeBadge type={ticket.type} />
+                <OrgNumberTag ticket={ticket} />
                 {ticket.labels.includes('escalated') && (
                   <span className="text-[10px] font-bold text-amber-700 bg-amber-50 ring-1 ring-inset ring-amber-600/15 px-2 py-0.5 rounded">
                     {user?.role === 'ADMINISTRATOR' ? 'ESCALATED' : 'Escalated to Banihal Technologies'}
@@ -216,9 +217,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                 </div>
               </div>
 
-              {/* Resolution write-ups — same composer sizing as the comment box above,
-                  because they are the same kind of input: free prose an admin types
-                  about this ticket, not a sidebar setting. */}
+              {user?.role === 'ADMINISTRATOR' && (
               <div>
                 <p className="eyebrow mb-2">Resolved Methods</p>
                 {ticket.resolvedMethods && <p className="text-xs text-slate-500 mb-2">Current: <span className="text-slate-700">{ticket.resolvedMethods}</span></p>}
@@ -228,6 +227,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                     onClick={() => patchMut.mutate({ resolvedMethods: resolved.trim() || null })}>Update</GlowButton>
                 </div>
               </div>
+              )}
 
               <div>
                 <p className="eyebrow mb-2">Reason for Delay</p>
@@ -284,9 +284,10 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
 
               <div className="space-y-2.5 text-xs">
                 <Fact label="Requested by" value={<Person person={ticket.reporter} />} />
-                <Fact label="Created" value={fmtDate(ticket.createdAt)} />
+                <Fact label="Created" value={fmtDateTime(ticket.createdAt)} />
+                {ticket.escalatedAt && <Fact label="Escalated" value={fmtDateTime(ticket.escalatedAt)} />}
                 {ticket.status === 'completed' && (
-                  <Fact label="Resolved" value={ticket.resolvedAt ? fmtDate(ticket.resolvedAt) : '—'} />
+                  <Fact label="Resolved" value={ticket.resolvedAt ? fmtDateTime(ticket.resolvedAt) : '—'} />
                 )}
                 <Fact label="SLA policy" value={ticket.sla ? `${ticket.sla.name} · ${ticket.sla.responseTime}${ticket.sla.timeUnit[0]}/${ticket.sla.resolutionTime}${ticket.sla.timeUnit[0]}` : 'None'} />
               </div>

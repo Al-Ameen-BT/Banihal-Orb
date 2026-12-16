@@ -429,6 +429,11 @@ export async function getAnalytics(req: Request, res: Response, next: NextFuncti
 export async function getReport(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const input = ReportSchema.parse(req.query);
+    // Client-wise and SLA-breach reports are platform views.
+    if (req.user.role !== 'ADMINISTRATOR' && input.type !== 'overall' && input.type !== 'assignee') {
+      res.status(403).json({ error: 'Report type not available', code: 'REPORT_TYPE_FORBIDDEN' });
+      return;
+    }
     const scope = await service.ticketAccessScope(req.user);
     // Every filter is part of the identity of the result, so every filter is part of
     // the key — a missing one serves another client's report from a warm entry. The

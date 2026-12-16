@@ -406,6 +406,7 @@ async function assertNoActiveOtherSession(
 // email code). Replaces any existing session — at most one row survives.
 async function finalizeLogin(user: { id: string; customerId: string; role: Role; platformRoleId?: string | null }): Promise<TokenPair> {
   await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
+  await dropPushSubscriptions(user.id); // the replaced session's device stops receiving
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await prisma.auditLog.create({
     data: { action: 'LOGIN', performedById: user.id, customerId: user.customerId, metadata: { role: user.role } },
@@ -813,6 +814,11 @@ export async function refreshTokens(rawRefreshToken: string): Promise<TokenPair>
   return { accessToken, refreshToken };
 }
 
+// Push outlives the session cookie, so revoking a session must also forget its devices.
+async function dropPushSubscriptions(userId: string): Promise<void> {
+  await prisma.pushSubscription.deleteMany({ where: { userId } });
+}
+
 // Revoke every session for a user (logout via the access token's identity —
 // works even when the path-scoped refresh cookie isn't sent with the request).
 export async function logoutByUser(userId: string): Promise<void> {
@@ -823,6 +829,7 @@ export async function logoutByUser(userId: string): Promise<void> {
   if (!user) return;
 
   await prisma.refreshToken.deleteMany({ where: { userId } });
+  await dropPushSubscriptions(userId);
   await prisma.auditLog.create({
     data: { action: 'LOGOUT', performedById: user.id, customerId: user.customerId, metadata: { role: user.role } },
   }).catch(() => {});
@@ -835,6 +842,7 @@ export async function logout(rawRefreshToken: string): Promise<void> {
   // Single-session model: explicit logout revokes every session for the user,
   // which also releases the login lock immediately.
   await prisma.refreshToken.deleteMany({ where: { userId: t.user.id } });
+  await dropPushSubscriptions(t.user.id);
   await prisma.auditLog.create({
     data: { action: 'LOGOUT', performedById: t.user.id, customerId: t.user.customerId, metadata: { role: t.user.role } },
   }).catch(() => {});
@@ -999,6 +1007,7 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
   // everywhere (mirrors changeMyPassword) — and drop all trusted devices so
   // the next login on any browser goes through MFA again.
   await prisma.refreshToken.deleteMany({ where: { userId: matchedToken.userId } });
+  await dropPushSubscriptions(matchedToken.userId);
   await prisma.trustedDevice.deleteMany({ where: { userId: matchedToken.userId } }).catch(() => {});
 
   await prisma.auditLog.create({

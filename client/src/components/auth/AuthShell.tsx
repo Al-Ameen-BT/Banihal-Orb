@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
+import SupportPhone from '@/components/SupportPhone';
 import BrandLogo from '@/components/ui/BrandLogo';
 import { PasswordRecoveryIllustration } from './AuthIllustrations';
 
@@ -100,6 +101,8 @@ export default function AuthShell({
           )}
 
           {children}
+
+          <SupportPhone className="mt-6 text-center" />
         </motion.div>
       </div>
     </div>

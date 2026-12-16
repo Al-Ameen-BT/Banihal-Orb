@@ -11,6 +11,7 @@ const db = {
   },
   platformRole: { findMany: vi.fn().mockResolvedValue([]) },
   auditLog: { create: vi.fn().mockResolvedValue({}) },
+  pushSubscription: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   refreshToken: {
     findMany: vi.fn().mockResolvedValue([]),
     findFirst: vi.fn().mockResolvedValue(null),

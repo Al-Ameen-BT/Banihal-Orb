@@ -10,7 +10,7 @@ import { formatStatusLabel } from './ticketNotify';
 // escalateTicket COPIES a ticket from the shared store (b2b_ticket) into the
 // administrators' store (b2b_ticketing_admin) — two separate databases that cannot
 // join. Without this module the copy is a one-way snapshot: the requester's later
-// comments never reach the administrator, and the administrator's resolution /
+// comments never reach the administrator, and the administrator's
 // reason-for-delay never reaches the requester.
 //
 // The link needs no schema change and no new label: escalation already writes
@@ -95,15 +95,10 @@ export async function mirrorComment(ticketId: string, authorId: string, content:
   });
 }
 
-// Propagate the resolution notes both ways. Deliberately notes only — status and
-// priority stay independent so an administrator's triage state does not overwrite
-// the requester's view of their own ticket.
-export async function mirrorFields(ticketId: string, fields: { resolvedMethods?: string | null; reasonForDelay?: string | null }): Promise<void> {
-  const data = {
-    ...(fields.resolvedMethods !== undefined ? { resolvedMethods: fields.resolvedMethods } : {}),
-    ...(fields.reasonForDelay !== undefined ? { reasonForDelay: fields.reasonForDelay } : {}),
-  };
-  if (Object.keys(data).length === 0) return;
+// Propagate the delay reason both ways. Status and priority stay independent here so an
+// administrator's triage state does not overwrite the requester's view of their own ticket.
+export async function mirrorFields(ticketId: string, data: { reasonForDelay?: string | null }): Promise<void> {
+  if (data.reasonForDelay === undefined) return;
 
   const link = await findLink(ticketId);
   if (!link) return;
