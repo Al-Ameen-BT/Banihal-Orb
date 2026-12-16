@@ -99,8 +99,27 @@ log "🏗️  Phase 5/6 — building images and applying idempotent DB migration
 
 # ── 6. Restart Application & Nginx Quadlets (Postgres/Redis untouched) ───────
 log "🔄 Phase 6/6 — restarting application & nginx Quadlets (databases stay online)"
-systemctl restart b2b-api b2b-web
-systemctl restart b2b-nginx
+restart_unit() {
+    local unit="$1"
+    if ! systemctl restart "$unit"; then
+        echo "❌ Failed to restart $unit — recent journalctl:" >&2
+        journalctl -u b2b-uploads-volume -u b2b-app-pod -u b2b-nginx-pod -u "$unit" -n 30 --no-pager >&2 || true
+        exit 1
+    fi
+}
+
+systemctl start b2b-uploads-volume b2b-app-pod || {
+    journalctl -u b2b-uploads-volume -u b2b-app-pod -n 30 --no-pager >&2 || true
+    fail "Failed to start b2b-uploads-volume / b2b-app-pod"
+}
+restart_unit b2b-api
+restart_unit b2b-web
+
+systemctl start b2b-nginx-pod || {
+    journalctl -u b2b-nginx-pod -n 30 --no-pager >&2 || true
+    fail "Failed to start b2b-nginx-pod"
+}
+restart_unit b2b-nginx
 
 # Wait for container healthchecks
 wait_healthy() {
