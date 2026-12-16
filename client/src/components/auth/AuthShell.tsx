@@ -55,8 +55,11 @@ export default function AuthShell({
         />
       </svg>
 
+      {/* Support number: top-right, clear of the notch in the installed PWA */}
+      <SupportPhone className="!absolute z-20 top-[calc(env(safe-area-inset-top)+0.75rem)] right-[calc(env(safe-area-inset-right)+0.75rem)]" />
+
       {/* Unified two-column content stage */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 py-10 grid grid-cols-1 lg:grid-cols-2 items-center gap-10 lg:gap-14">
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-[calc(env(safe-area-inset-top)+4rem)] pb-10 grid grid-cols-1 lg:grid-cols-2 items-center gap-10 lg:gap-14">
         {/* Left: Clean blended illustration */}
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
@@ -101,8 +104,6 @@ export default function AuthShell({
           )}
 
           {children}
-
-          <SupportPhone className="mt-6 text-center" />
         </motion.div>
       </div>
     </div>
