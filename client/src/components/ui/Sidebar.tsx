@@ -173,7 +173,7 @@ export default function Sidebar() {
       </nav>
 
       {/* User identity + controls */}
-      <div className="border-t border-slate-100 p-3 space-y-3">
+      <div className="border-t border-slate-100 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-3">
         <div className="flex items-center gap-2.5 px-2">
           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
             staffBadge ? `${staffBadge.cls} ring-1 ring-inset ring-current/20` : `bg-gradient-to-br ${roleCfg.avatar} text-white`
@@ -201,7 +201,9 @@ export default function Sidebar() {
             : <UserNotifications />}
         </div>
 
-        <SupportPhone className="px-3" />
+        <div className="flex justify-center py-1">
+          <SupportPhone />
+        </div>
 
         {/* Sign out */}
         <button
