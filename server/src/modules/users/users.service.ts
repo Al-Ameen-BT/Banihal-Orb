@@ -91,6 +91,7 @@ export async function changeMyPassword(userId: string, input: ChangePasswordInpu
   // Revoke all refresh tokens so other sessions are logged out, and drop trusted
   // devices so every browser goes back through MFA on its next login.
   await prisma.refreshToken.deleteMany({ where: { userId } });
+  await prisma.pushSubscription.deleteMany({ where: { userId } });
   await prisma.trustedDevice.deleteMany({ where: { userId } }).catch(() => {});
 
   // THAT it changed, never the value. Admin-forced resets were logged while

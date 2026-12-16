@@ -625,6 +625,7 @@ export async function resetUserPassword(targetUserId: string, adminUserId: strin
   // account stays covered by the password-reuse report.
   await prisma.user.update({ where: { id: targetUserId }, data: { passwordHash, passwordFingerprint: passwordFingerprint(tempPassword) } });
   await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });  // force re-auth everywhere
+  await prisma.pushSubscription.deleteMany({ where: { userId: targetUserId } });
 
   await prisma.auditLog.create({
     data: {
@@ -869,6 +870,7 @@ export async function updateSadmin(
   let sessionEnded = false;
   if (input.platformRoleId && input.platformRoleId !== target.platformRoleId) {
     const { count } = await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });
+    await prisma.pushSubscription.deleteMany({ where: { userId: targetUserId } });
     sessionEnded = count > 0;
   }
 
@@ -977,6 +979,7 @@ export async function resetSadminPassword(targetUserId: string, administratorId:
   // account stays covered by the password-reuse report.
   await prisma.user.update({ where: { id: targetUserId }, data: { passwordHash, passwordFingerprint: passwordFingerprint(tempPassword) } });
   await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });
+  await prisma.pushSubscription.deleteMany({ where: { userId: targetUserId } });
 
   await prisma.auditLog.create({
     data: {

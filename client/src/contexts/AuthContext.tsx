@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { useQueryClient } from '@tanstack/react-query';
 import api, { authApi } from '@/lib/api';
 import { notify } from '@/lib/toast-bus';
-import { syncSubscription } from '@/lib/push-client';
+import { disablePush, syncSubscription } from '@/lib/push-client';
 import { sessionEnded } from '@/lib/session-bus';
 // api used directly for the initial auth check (validateStatus suppresses 401 console errors)
 import type { User } from '@/lib/schemas';
@@ -138,6 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    await disablePush(); // needs the live session; never throws
     await authApi.logout();
     setUser(null);
     // Also on the way out, so a signed-out browser holds nothing to leak into the

@@ -34,6 +34,7 @@ export interface TicketDTO {
   reasonForDelay: string | null;
   resolvedMethods: string | null;
   resolvedAt: string | null;
+  escalatedAt: string | null;
   sla: { id: string; name: string; responseTime: number; resolutionTime: number; timeUnit: string } | null;
   slaStatus: SlaStatus;
   slaRemainingSeconds: number | null;
