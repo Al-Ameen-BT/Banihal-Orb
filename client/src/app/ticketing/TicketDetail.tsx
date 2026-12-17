@@ -262,6 +262,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
                   ['SLA', ticket.sla ? `${ticket.sla.name} (${ticket.sla.resolutionTime}${ticket.sla.timeUnit[0]})` : 'None'],
                   ['Branch', ticket.branch ?? '—'], ['On-site', ticket.onSiteSupportRequired ? 'Yes' : 'No'], ['Created', fmtDateTime(ticket.createdAt)],
                   ...(ticket.escalatedAt ? [['Escalated', fmtDateTime(ticket.escalatedAt)]] : []),
+                  ['First response', ticket.firstResponseAt ? fmtDateTime(ticket.firstResponseAt) : '—'],
                   ...(ticket.status === 'completed' ? [['Resolved', ticket.resolvedAt ? fmtDateTime(ticket.resolvedAt) : '—']] : [])] as [string, string][]).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-2"><span className="text-slate-400">{k}</span><span className="font-medium text-slate-700 text-right truncate">{v}</span></div>
                 ))}

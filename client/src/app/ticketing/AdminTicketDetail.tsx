@@ -229,15 +229,25 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
               </div>
               )}
 
-              <div>
-                <p className="eyebrow mb-2">Reason for Delay</p>
-                {ticket.reasonForDelay && <p className="text-xs text-slate-500 mb-2">Current: <span className="text-slate-700">{ticket.reasonForDelay}</span></p>}
-                <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} disabled={!canEdit} className="input resize-none text-sm disabled:opacity-60" placeholder="Why is this taking longer…" />
-                <div className="mt-2 flex items-center gap-2">
-                  <GlowButton className="ml-auto py-1.5 px-4 text-xs" disabled={!canEdit || reason === (ticket.reasonForDelay ?? '') || patchMut.isPending}
-                    onClick={() => patchMut.mutate({ reasonForDelay: reason.trim() || null })}>Save Reason</GlowButton>
-                </div>
-              </div>
+              {/* Organisations only read the platform's reason on an escalated ticket. */}
+              {user?.role !== 'ADMINISTRATOR' && ticket.labels.includes('escalated') ? (
+                ticket.reasonForDelay && (
+                  <div>
+                    <p className="eyebrow mb-1.5">Reason for Delay</p>
+                    <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{ticket.reasonForDelay}</p>
+                  </div>
+                )
+              ) : (
+                  <div>
+                    <p className="eyebrow mb-2">Reason for Delay</p>
+                    {ticket.reasonForDelay && <p className="text-xs text-slate-500 mb-2">Current: <span className="text-slate-700">{ticket.reasonForDelay}</span></p>}
+                    <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} disabled={!canEdit} className="input resize-none text-sm disabled:opacity-60" placeholder="Why is this taking longer…" />
+                    <div className="mt-2 flex items-center gap-2">
+                      <GlowButton className="ml-auto py-1.5 px-4 text-xs" disabled={!canEdit || reason === (ticket.reasonForDelay ?? '') || patchMut.isPending}
+                        onClick={() => patchMut.mutate({ reasonForDelay: reason.trim() || null })}>Save Reason</GlowButton>
+                    </div>
+                  </div>
+              )}
             </div>
 
             {/* Sidebar — manage + SLA + facts */}
@@ -286,6 +296,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                 <Fact label="Requested by" value={<Person person={ticket.reporter} />} />
                 <Fact label="Created" value={fmtDateTime(ticket.createdAt)} />
                 {ticket.escalatedAt && <Fact label="Escalated" value={fmtDateTime(ticket.escalatedAt)} />}
+                <Fact label="First response" value={ticket.firstResponseAt ? fmtDateTime(ticket.firstResponseAt) : '—'} />
                 {ticket.status === 'completed' && (
                   <Fact label="Resolved" value={ticket.resolvedAt ? fmtDateTime(ticket.resolvedAt) : '—'} />
                 )}

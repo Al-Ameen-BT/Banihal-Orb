@@ -54,9 +54,11 @@ async function resolveTicketRefs(rows: ReadonlyArray<{ projectId: string; report
 function toTicketDTO(row: TicketRow, project: { id: string; name: string } | null, reporter: PersonRef | null): TicketDTO {
   const sla = row.SLAs ? { id: row.SLAs.id, name: row.SLAs.name, responseTime: row.SLAs.responseTime, resolutionTime: row.SLAs.resolutionTime, timeUnit: row.SLAs.timeUnit as string } : null;
   const timeFields = { status: row.status, createdAt: row.createdAt, pausedTime: row.pausedTime, totalPausedTime: row.totalPausedTime };
+  // First response = the first move out of To Do; it is also what stops the response SLA.
+  const respondedAt = row.Activities.find((a) => a.oldValue === 'todo')?.createdAt ?? null;
   const resolutionSla = evaluateSla(timeFields, row.SLAs ? { resolutionTime: row.SLAs.resolutionTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null);
   const responseSla = evaluateResponseSla(timeFields, row.SLAs ? { responseTime: row.SLAs.responseTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null,
-    new Date(), row.Activities.find((a) => a.oldValue === 'todo')?.createdAt ?? null);
+    new Date(), respondedAt);
   const CONTACT_EMAIL_PREFIX = 'contact-email:';
   const CONTACT_PHONE_PREFIX = 'contact-phone:';
   const emailLabel = row.labels.find((l) => l.startsWith(CONTACT_EMAIL_PREFIX));
@@ -87,6 +89,7 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
     resolvedMethods: getTicketDbScope() === 'admin' ? row.resolvedMethods : null,
     // The admin copy is created by escalating; the source records it as an activity.
     escalatedAt: (row.labels.some((l) => l.startsWith('src:')) ? row.createdAt : row.Activities.find((a) => a.field === 'escalated')?.createdAt)?.toISOString() ?? null,
+    firstResponseAt: respondedAt?.toISOString() ?? null,
     resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
     sla,
     slaStatus: resolutionSla.status,
