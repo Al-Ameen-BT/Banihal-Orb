@@ -69,11 +69,18 @@ export function evaluateSla(t: TicketTimeFields, sla: SlaLike | null, now = new 
   return evaluateAgainstBudget(t, sla ? convertToSeconds(sla.resolutionTime, sla.timeUnit) : null, now);
 }
 
-// Response SLA — APPROXIMATION: there is no true "first response" timestamp in the
-// 14-table schema, so we run the same effective-elapsed clock against the response
-// budget. `completed`/`client_pending` render as stopped, exactly like the resolution bar.
-export function evaluateResponseSla(t: TicketTimeFields, sla: { responseTime: number; timeUnit: TimeUnit } | null, now = new Date()): SlaEvaluation {
-  return evaluateAgainstBudget(t, sla ? convertToSeconds(sla.responseTime, sla.timeUnit) : null, now);
+// Response SLA: the clock stops for good once the ticket leaves `todo`. `respondedAt`
+// is that first transition; without it (created already in progress) it is not judged.
+export function evaluateResponseSla(
+  t: TicketTimeFields,
+  sla: { responseTime: number; timeUnit: TimeUnit } | null,
+  now = new Date(),
+  respondedAt: Date | null = null,
+): SlaEvaluation {
+  const budget = sla ? convertToSeconds(sla.responseTime, sla.timeUnit) : null;
+  if (budget == null || (!respondedAt && t.status === 'todo')) return evaluateAgainstBudget(t, budget, now);
+  const late = respondedAt !== null && (respondedAt.getTime() - t.createdAt.getTime()) / 1000 > budget;
+  return { status: late ? 'breached' : 'normal', budgetSeconds: budget, remainingSeconds: null, deadline: null };
 }
 
 // Pause bookkeeping on a status transition. Returns the fields to persist (if any).

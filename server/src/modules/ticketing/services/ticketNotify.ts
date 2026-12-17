@@ -123,10 +123,17 @@ export async function notifyTicketStatusChanged({
   if (actor) seenUserIds.add(actor.userId);
 
   const label = STATUS_LABEL[newStatus] ?? newStatus;
+  // The platform's copy of an escalated ticket carries the platform's number. The
+  // organisation hears about it from escalationMirror, under its own number.
+  const platformCopy = ticket.labels.some((l) => l.startsWith('src:'));
   for (const ticketUserId of candidateTicketIds) {
     const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
     if (!recipient || seenUserIds.has(recipient.userId)) continue;
     seenUserIds.add(recipient.userId);
+    if (platformCopy) {
+      const account = await prisma.user.findUnique({ where: { id: recipient.userId }, select: { role: true } });
+      if (account?.role !== 'ADMINISTRATOR') continue;
+    }
 
     await notify({
       userId: recipient.userId,
@@ -140,7 +147,7 @@ export async function notifyTicketStatusChanged({
     });
   }
 
-  if (ticket.optionalContactEmail) {
+  if (!platformCopy && ticket.optionalContactEmail) {
     void sendTicketStatusEmail(ticket.optionalContactEmail, {
       ticketNumber: ticket.ticketNumber,
       title: ticket.title,

@@ -23,7 +23,11 @@ const ticketInclude = {
   Customers: { select: { id: true, name: true, email: true, contactPerson: true } },
   SLAs: { select: { id: true, name: true, responseTime: true, resolutionTime: true, timeUnit: true } },
   _count: { select: { Comments: true, TicketAttachments: true, TicketWatchers: true } },
-  Activities: { where: { field: 'escalated' }, select: { createdAt: true }, take: 1 },
+  Activities: {
+    where: { field: { in: ['escalated', 'status'] as string[] } }, // status = status changes
+    select: { createdAt: true, field: true, oldValue: true },
+    orderBy: { createdAt: 'asc' },
+  },
 } as const;
 
 type TicketRow = Awaited<ReturnType<typeof ticketPrisma.tickets.findFirstOrThrow<{ include: typeof ticketInclude }>>>;
@@ -51,7 +55,8 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
   const sla = row.SLAs ? { id: row.SLAs.id, name: row.SLAs.name, responseTime: row.SLAs.responseTime, resolutionTime: row.SLAs.resolutionTime, timeUnit: row.SLAs.timeUnit as string } : null;
   const timeFields = { status: row.status, createdAt: row.createdAt, pausedTime: row.pausedTime, totalPausedTime: row.totalPausedTime };
   const resolutionSla = evaluateSla(timeFields, row.SLAs ? { resolutionTime: row.SLAs.resolutionTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null);
-  const responseSla = evaluateResponseSla(timeFields, row.SLAs ? { responseTime: row.SLAs.responseTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null);
+  const responseSla = evaluateResponseSla(timeFields, row.SLAs ? { responseTime: row.SLAs.responseTime, timeUnit: row.SLAs.timeUnit as TimeUnit } : null,
+    new Date(), row.Activities.find((a) => a.oldValue === 'todo')?.createdAt ?? null);
   const CONTACT_EMAIL_PREFIX = 'contact-email:';
   const CONTACT_PHONE_PREFIX = 'contact-phone:';
   const emailLabel = row.labels.find((l) => l.startsWith(CONTACT_EMAIL_PREFIX));
@@ -81,7 +86,7 @@ function toTicketDTO(row: TicketRow, project: { id: string; name: string } | nul
     // Platform-only: never leaves the server for an organization.
     resolvedMethods: getTicketDbScope() === 'admin' ? row.resolvedMethods : null,
     // The admin copy is created by escalating; the source records it as an activity.
-    escalatedAt: (row.labels.some((l) => l.startsWith('src:')) ? row.createdAt : row.Activities[0]?.createdAt)?.toISOString() ?? null,
+    escalatedAt: (row.labels.some((l) => l.startsWith('src:')) ? row.createdAt : row.Activities.find((a) => a.field === 'escalated')?.createdAt)?.toISOString() ?? null,
     resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
     sla,
     slaStatus: resolutionSla.status,
@@ -972,7 +977,7 @@ createdAt: true, updatedAt: true, dueDate: true, pausedTime: true, totalPausedTi
         dueDate: r.dueDate?.toISOString() ?? null,
         pausedTime: r.pausedTime?.toISOString() ?? null, totalPausedTime: r.totalPausedTime,
         resolvedAt: r.resolvedAt?.toISOString() ?? null,
-        escalatedAt: (r.labels.some((l) => l.startsWith('src:')) ? r.createdAt : r.Activities[0]?.createdAt)?.toISOString() ?? null,
+        escalatedAt: (r.labels.some((l) => l.startsWith('src:')) ? r.createdAt : r.Activities.find((a) => a.field === 'escalated')?.createdAt)?.toISOString() ?? null,
         resolutionSeconds: r.resolvedAt
           ? Math.max(0, (r.resolvedAt.getTime() - r.createdAt.getTime()) / 1000 - (r.totalPausedTime ?? 0))
           : null,
