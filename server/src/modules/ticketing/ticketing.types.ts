@@ -33,6 +33,7 @@ export interface TicketDTO {
   onSiteSupportRequired: boolean;
   reasonForDelay: string | null;
   resolvedMethods: string | null;
+  firstResponseAt: string | null;
   resolvedAt: string | null;
   escalatedAt: string | null;
   sla: { id: string; name: string; responseTime: number; resolutionTime: number; timeUnit: string } | null;
