@@ -31,6 +31,12 @@ vi.mock('../src/modules/ticketing/ticketing.client', () => ({
 
 const resolveB2bIdentityMock = vi.fn();
 const resolveTicketActorMock = vi.fn();
+const statusMailMock = vi.fn().mockResolvedValue(undefined);
+vi.mock('../src/modules/mail/mail.service', () => ({
+  sendTicketEmail: vi.fn().mockResolvedValue(undefined),
+  sendTicketStatusEmail: (...args: unknown[]) => statusMailMock(...args),
+}));
+
 vi.mock('../src/modules/ticketing/identity', () => ({
   resolveB2bIdentity: (...args: unknown[]) => resolveB2bIdentityMock(...args),
   resolveTicketActor: (...args: unknown[]) => resolveTicketActorMock(...args),
@@ -120,6 +126,17 @@ beforeEach(() => {
 });
 
 describe('ticket status & assignment notifications', () => {
+  it('mails the optional contact even when the actor is the only person on the ticket', async () => {
+    resolveB2bIdentityMock.mockResolvedValue(null);
+    await notifyTicketStatusChanged({
+      ticket: { ...baseTicket, assignee: null, optionalContactEmail: 'c@acme.test' } as never,
+      oldStatus: 'todo',
+      newStatus: 'in_progress',
+      actorTicketUserId: baseTicket.reporter.id,
+    });
+    expect(statusMailMock).toHaveBeenCalledWith('c@acme.test', expect.objectContaining({ newStatus: 'In Progress' }));
+  });
+
   it('writes a durable Notification via notify() on ticket assignment', async () => {
     resolveB2bIdentityMock.mockImplementation(async (id: string) => {
       if (id === 'tk-assignee') return { userId: 'b2b-bob', tenantId: 'org-acme' };

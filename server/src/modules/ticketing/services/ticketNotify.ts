@@ -126,8 +126,7 @@ export async function notifyTicketStatusChanged({
   if (ticket.assignee?.id) candidateTicketIds.add(ticket.assignee.id);
   for (const w of watchers) candidateTicketIds.add(w.id);
   candidateTicketIds.delete(actorTicketUserId);
-
-  if (candidateTicketIds.size === 0) return;
+  // No early return when this is empty: the optional contact email below is still owed its mail.
 
   const actor = await resolveB2bIdentity(actorTicketUserId).catch(() => null);
   const seenUserIds = new Set<string>();

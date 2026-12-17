@@ -6,7 +6,7 @@ import { nextGlobalTicketNumber } from '../utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './numberFormat';
 import { prisma } from '../../../config/database';
 import { sendTicketEmail } from '../../mail/mail.service';
-import { DEFAULT_ESCALATION_EMAIL, escalationRecipients, getEscalationEmail } from './escalationMail';
+import { DEFAULT_ESCALATION_EMAIL, escalationContent, escalationRecipients, getEscalationEmail } from './escalationMail';
 import { latestComment } from './ticketNotify';
 import { notify } from '../../notifications/notifications.service';
 
@@ -237,22 +237,23 @@ export async function escalateTicket(
     // A failed settings read must not silence the mail.
     const mailbox = await getEscalationEmail().catch(() => DEFAULT_ESCALATION_EMAIL);
     const comment = await runWithTicketDb('default', () => latestComment(sourceTicketId));
+    const rows: [string, string][] = [
+      ['Ticket', copy.ticketNumber],
+      ['Organisation ticket', source.ticketNumber],
+      ['Organisation', orgName],
+      ['Title', source.title],
+      ['Priority', source.priority],
+      ['Status', 'To Do'],
+      ['Requested by', requester ? `${requester.name}${requester.email ? ` <${requester.email}>` : ''}` : '—'],
+      ['Branch', source.branch ?? '—'],
+      ['On-site support', source.onSiteSupportRequired ? 'Yes' : 'No'],
+      ['Assigned to', assigned],
+    ];
     await Promise.all(escalationRecipients(admins.map((a) => a.email), mailbox).map((to) => sendTicketEmail(to, {
-      subject: `[${copy.ticketNumber}] Escalated by ${orgName}: ${source.title}`,
+      ...escalationContent(to, mailbox, {
+        subject: `[${copy.ticketNumber}] Escalated by ${orgName}`, title: source.title, rows, description: source.description,
+      }),
       intro: `${orgName} has escalated a ticket to Banihal Technologies.`,
-      rows: [
-        ['Ticket', copy.ticketNumber],
-        ['Organisation ticket', source.ticketNumber],
-        ['Organisation', orgName],
-        ['Title', source.title],
-        ['Priority', source.priority],
-        ['Status', 'To Do'],
-        ['Requested by', requester ? `${requester.name}${requester.email ? ` <${requester.email}>` : ''}` : '—'],
-        ['Branch', source.branch ?? '—'],
-        ['On-site support', source.onSiteSupportRequired ? 'Yes' : 'No'],
-        ['Assigned to', assigned],
-      ],
-      description: source.description,
       ticketId: copy.id,
       latestComment: comment,
     })));

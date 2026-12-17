@@ -843,29 +843,32 @@ export async function sendTicketStatusEmail(
 export async function sendTicketEmail(
   to: string,
   opts: {
-    subject: string; intro: string; rows: [string, string][]; description: string; ticketId: string;
+    subject: string; intro: string; rows: [string, string][]; description?: string | undefined; ticketId: string;
     latestComment?: MailComment | undefined;
   },
 ): Promise<void> {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const link = `${appUrl()}/ticketing?ticket=${encodeURIComponent(opts.ticketId)}`;
-  const description = opts.description.length > 2000 ? `${opts.description.slice(0, 2000)}…` : opts.description;
+  const description = opts.description && opts.description.length > 2000 ? `${opts.description.slice(0, 2000)}…` : opts.description;
   const rows: [string, string][] = [...opts.rows, ['Time of update', mailTime(new Date())]];
   const c = opts.latestComment;
   const commentBy = c ? `${c.author?.name ?? 'Unknown'}, ${mailTime(new Date(c.createdAt))}` : '';
   const comment = c ? (c.content.length > 2000 ? `${c.content.slice(0, 2000)}…` : c.content) : 'No comments yet.';
+  // One two-column table for everything, so every label and value shares the same edges.
+  const cell = 'padding:6px 0;vertical-align:top;text-align:left;';
+  const tr = (label: string, valueHtml: string) =>
+    `<tr><td width="150" style="${cell}width:150px;padding-right:16px;color:#64748b;">${esc(label)}</td><td style="${cell}color:#0f172a;word-break:break-word;">${valueHtml}</td></tr>`;
+  const multiline = (s: string) => `<div style="white-space:pre-wrap;">${esc(s)}</div>`;
   const bodyHtml = [
     `<p style="margin:0 0 12px;">${esc(opts.intro)}</p>`,
-    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">`,
-    ...rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#64748b;width:130px;vertical-align:top;">${esc(k)}</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(v)}</td></tr>`),
+    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0 20px;font-size:14px;">`,
+    ...rows.map(([k, v]) => tr(k, `<strong>${esc(v)}</strong>`)),
+    ...(description ? [tr('Description', multiline(description))] : []),
+    tr('Latest comment', `${multiline(comment)}${commentBy ? `<div style="color:#64748b;font-size:12px;">${esc(commentBy)}</div>` : ''}`),
     `</table>`,
-    `<p style="margin:12px 0 4px;color:#64748b;font-size:13px;">Description</p>`,
-    `<p style="margin:0 0 16px;font-size:14px;white-space:pre-wrap;">${esc(description)}</p>`,
-    `<p style="margin:12px 0 4px;color:#64748b;font-size:13px;">Latest comment${commentBy ? ` · ${esc(commentBy)}` : ''}</p>`,
-    `<p style="margin:0 0 20px;font-size:14px;white-space:pre-wrap;">${esc(comment)}</p>`,
     `<p style="margin:0;"><a href="${link}" style="display:inline-block;background:${BRAND_COLOR};color:#ffffff;text-decoration:none;font-weight:600;padding:11px 22px;border-radius:8px;">Open ticket</a></p>`,
   ].join('\n');
-  const text = [opts.intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', description, '', `Latest comment${commentBy ? ` (${commentBy})` : ''}: ${comment}`, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
+  const text = [opts.intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), ...(description ? [`Description: ${description}`] : []), `Latest comment${commentBy ? ` (${commentBy})` : ''}: ${comment}`, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
 
   if (!isSmtpConfigured()) {
     console.log(`[Email Mock - SMTP Not Configured] Ticket email to ${to}: ${opts.subject}`);
