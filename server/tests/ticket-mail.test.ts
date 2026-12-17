@@ -36,9 +36,15 @@ describe('ticket email', () => {
 });
 
 vi.mock('../src/config/database', () => ({ prisma: {} }));
-const { escalationRecipients } = await import('../src/modules/ticketing/services/escalationMail');
+const { escalationRecipients, escalationContent } = await import('../src/modules/ticketing/services/escalationMail');
 
 describe('escalation recipients', () => {
+  it('sends the support mailbox the short version and administrators the full one', () => {
+    const full = { subject: 'S', title: 'VPN', description: 'd', rows: [['Ticket', 'T1'], ['Title', 'VPN'], ['Requested by', 'r'], ['Branch', 'b'], ['On-site support', 'No']] as [string, string][] };
+    expect(escalationContent('support@banihal.in', 'Support@banihal.in', full)).toEqual({ subject: 'S', rows: [['Ticket', 'T1']] });
+    expect(escalationContent('a@x.com', 'support@banihal.in', full)).toEqual({ subject: 'S: VPN', rows: full.rows, description: 'd' });
+  });
+
   it('adds the support mailbox to the admins without duplicates', () => {
     expect(escalationRecipients(['A@x.com', 'support@banihal.in'], 'Support@banihal.in'))
       .toEqual(['a@x.com', 'support@banihal.in']);
