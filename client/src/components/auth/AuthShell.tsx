@@ -102,7 +102,7 @@ export default function AuthShell({
 
           {children}
 
-          <SupportPhone variant="card" className="mt-5" />
+          <SupportPhone variant="text" className="mt-1" />
         </motion.div>
       </div>
     </div>
