@@ -2,7 +2,8 @@ import { notify } from '../../notifications/notifications.service';
 import { getTicketDbScope, runWithTicketDb } from '../../../config/ticketDatabase';
 import * as db from '../ticketing.client';
 import { resolveB2bIdentity } from '../identity';
-import { sendTicketStatusEmail } from '../../mail/mail.service';
+import { prisma } from '../../../config/database';
+import { sendTicketEmail, sendTicketStatusEmail } from '../../mail/mail.service';
 import type { TicketDTO } from '../ticketing.types';
 
 // Notifications for ticket assignments and status transitions.
@@ -68,6 +69,23 @@ export async function notifyTicketAssigned({
     url: `/ticketing?ticket=${ticket.id}`,
     ...(actor ? { actorId: actor.userId } : {}),
     entityId: ticket.id,
+  });
+
+  const account = await prisma.user.findUnique({ where: { id: recipient.userId }, select: { email: true } });
+  if (!account?.email) return;
+  await sendTicketEmail(account.email, {
+    subject: `[${ticket.ticketNumber}] Ticket assigned to you: ${ticket.title}`,
+    intro: 'A ticket has been assigned to you.',
+    rows: [
+      ['Ticket', ticket.ticketNumber],
+      ['Title', ticket.title],
+      ['Priority', PRIORITY_LABEL[ticket.priority] ?? ticket.priority],
+      ['Status', formatStatusLabel(ticket.status)],
+      ['Project', ticket.projectName ?? '—'],
+      ['Requested by', ticket.reporter?.name ?? '—'],
+    ],
+    description: ticket.description,
+    ticketId: ticket.id,
   });
 }
 

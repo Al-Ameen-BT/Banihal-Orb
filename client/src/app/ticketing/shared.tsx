@@ -10,7 +10,7 @@ import { BotFieldGrid } from '@/components/BotFormFields';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
-import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, OrgBot, PersonRef } from '@/lib/schemas';
+import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, OrgBot, PersonRef, TicketSla } from '@/lib/schemas';
 
 // ─── Option sets ──────────────────────────────────────────────────────────────
 export const TICKET_TYPES: { value: TicketType; label: string }[] = [
@@ -96,6 +96,8 @@ export function PriorityBadge({ priority }: { priority: string }) {
   );
 }
 export function TypeBadge({ type }: { type: string }) {
+  const { user } = useAuth();
+  if (user?.role !== 'ADMINISTRATOR') return null; // ticket types are a platform-only concept
   const Ico = typeIcon[type];
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-600 bg-slate-100 ring-1 ring-inset ring-slate-500/15">
@@ -447,8 +449,8 @@ type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'clie
 //   full: project / type / priority ... onSite ... labels
 //   rows: status | assignee, client | clientEmail, contact | branch, optionalContactEmail | optionalContactPhone
 const ROLE_FIELDS: Record<Role, FormField[]> = {
-  USER:          ['project', 'type', 'priority', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
-  ORG_ADMIN:     ['project', 'type', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'labels'],
+  USER:          ['project', 'priority', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
+  ORG_ADMIN:     ['project', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'labels'],
   ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'onSite', 'labels'],
 };
 
@@ -1344,5 +1346,49 @@ export function Modal({ open, onClose, title, children, width = 'max-w-2xl' }: {
         <div className="p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6">{children}</div>
       </motion.div>
     </div>
+  );
+}
+
+export function SlaEditModal({ sla, saving, onSave, onClose }: {
+  sla: TicketSla; saving: boolean; onSave: (data: Record<string, unknown>) => void; onClose: () => void;
+}) {
+  const [name, setName] = useState(sla.name);
+  const [priority, setPriority] = useState(sla.priority ?? '');
+  const [responseTime, setResponseTime] = useState(sla.responseTime);
+  const [resolutionTime, setResolutionTime] = useState(sla.resolutionTime);
+  const [timeUnit, setTimeUnit] = useState<string>(sla.timeUnit);
+  const [isActive, setIsActive] = useState(sla.isActive);
+  const valid = name.trim().length >= 2 && [responseTime, resolutionTime].every((n) => Number.isInteger(n) && n >= 1);
+
+  return (
+    <Modal open onClose={onClose} title={`Edit SLA: ${sla.name}`}>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="col-span-2 text-[11px] font-medium text-slate-500">Name
+          <input value={name} onChange={(e) => setName(e.target.value)} className="input mt-1 text-sm" /></label>
+        <label className="text-[11px] font-medium text-slate-500">Priority
+          <select value={priority} onChange={(e) => setPriority(e.target.value as TicketPriority | '')} className="input mt-1 text-sm">
+            <option value="">Any</option>
+            {PRIORITY_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select></label>
+        <label className="text-[11px] font-medium text-slate-500">Unit
+          <select value={timeUnit} onChange={(e) => setTimeUnit(e.target.value)} className="input mt-1 text-sm">
+            {['minutes', 'hours', 'days'].map((u) => <option key={u} value={u}>{u}</option>)}
+          </select></label>
+        <label className="text-[11px] font-medium text-slate-500">Response
+          <input type="number" min={1} value={responseTime} onChange={(e) => setResponseTime(+e.target.value)} className="input mt-1 text-sm" /></label>
+        <label className="text-[11px] font-medium text-slate-500">Resolution
+          <input type="number" min={1} value={resolutionTime} onChange={(e) => setResolutionTime(+e.target.value)} className="input mt-1 text-sm" /></label>
+        <label className="col-span-2 flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+          Active (applied to new tickets)
+        </label>
+      </div>
+      <p className="text-xs text-amber-700 mt-3">New times also apply to tickets already on this policy.</p>
+      <div className="flex justify-end gap-2 mt-4">
+        <GlowButton variant="ghost" onClick={onClose}>Cancel</GlowButton>
+        <GlowButton disabled={!valid || saving} loading={saving}
+          onClick={() => onSave({ name: name.trim(), priority: priority || null, responseTime, resolutionTime, timeUnit, isActive })}>Save</GlowButton>
+      </div>
+    </Modal>
   );
 }

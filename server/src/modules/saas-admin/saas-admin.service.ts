@@ -122,6 +122,15 @@ export async function updateTicketNumberFormat(input: TicketNumberFormatInput, a
   });
 }
 
+export async function updateEscalationEmail(email: string, adminUserId: string) {
+  return prisma.escalationMailSetting.upsert({
+    where: { id: 'default' },
+    create: { id: 'default', email, updatedById: adminUserId },
+    update: { email, updatedById: adminUserId },
+    select: { email: true },
+  });
+}
+
 export async function impersonateUser(targetUserId: string, adminUserId: string) {
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },

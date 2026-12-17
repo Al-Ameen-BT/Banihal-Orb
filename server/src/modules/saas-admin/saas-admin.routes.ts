@@ -90,6 +90,10 @@ router.patch('/flags/:key', requirePermission('orgs.manage'), saasAdminControlle
 router.get('/ticket-number-format', requirePermission('tickets.view'), saasAdminController.getTicketNumberFormat);
 router.put('/ticket-number-format', requirePermission('tickets.write'), saasAdminController.updateTicketNumberFormat);
 
+// Where escalation mail goes. Writing needs orgs.manage: it decides who receives client ticket text.
+router.get('/escalation-email', requirePermission('tickets.view'), saasAdminController.getEscalationEmail);
+router.put('/escalation-email', requirePermission('orgs.manage'), saasAdminController.updateEscalationEmail);
+
 // Organization SLAs (stored in the shared client ticket store b2b_ticket).
 router.get('/slas', requirePermission('tickets.view'), saasAdminController.listOrgSlas);
 router.post('/slas', requirePermission('tickets.write'), saasAdminController.createOrgSla);

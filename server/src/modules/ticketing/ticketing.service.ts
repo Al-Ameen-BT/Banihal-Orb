@@ -91,7 +91,7 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
   // Round-robin: only when no explicit assignee and the project enables it.
   let assigneeId = input.assigneeId ?? null;
   let settingsToPersist: object | null = null;
-  if (!assigneeId && !pendingOrgAdmin) {
+  if (!assigneeId && !pendingOrgAdmin && getTicketDbScope() === 'admin') { // platform only
     const next = getNextAssignee(project.settings);
     if (next) { assigneeId = next; settingsToPersist = withLastAssigned(project.settings, next); }
   }

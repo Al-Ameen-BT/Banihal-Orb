@@ -18,7 +18,7 @@ import {
   priorityCls, timeAgo, STATUS_OPTIONS, PRIORITY_OPTIONS, staffLabel, apiErrorMessage,
   TicketActionsMenu, EditTicketModal, useTicketProjects, useTicketAssignees,
   useCanEditTicket, type TicketMenuAction,
-  Modal, ESCALATE_ADMINS_ID, fmtDate, fmtDateTime, OrgNumberTag, type TicketCustomer,
+  Modal, ESCALATE_ADMINS_ID, fmtDate, fmtDateTime, OrgNumberTag, SlaEditModal, type TicketCustomer,
 } from './shared';
 import AdminTicketDetail from './AdminTicketDetail';
 import type { TicketDTO, TicketProject, TicketSla, TicketStats, TicketAnalytics, TicketReport, TicketReportType, ReportTicketRow, TicketStatus, TicketPriority, TicketActivityLogRow } from '@/lib/schemas';
@@ -515,6 +515,7 @@ function ProjectsTab({ onViewTickets }: { onViewTickets: (projectId: string) => 
             <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Priority</label>
               <select value={priority} onChange={(e) => setPriority(e.target.value)} className="input">{['low', 'medium', 'high'].map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
           </div>
+          {user?.role === 'ADMINISTRATOR' && (
           <div className="rounded-lg border border-slate-200 p-3 space-y-2">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={rrEnabled} onChange={(e) => setRrEnabled(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-brand" />
@@ -526,6 +527,7 @@ function ProjectsTab({ onViewTickets }: { onViewTickets: (projectId: string) => 
               </select>
             )}
           </div>
+          )}
           <GlowButton disabled={name.trim().length < 2 || createMut.isPending} loading={createMut.isPending}
             onClick={() => createMut.mutate({
               name: name.trim(), description: description.trim(), category, type, priority,
@@ -796,7 +798,19 @@ function SlasTab() {
     mutationFn: (payload: unknown) => ticketingApi.createSla(payload),
     onSuccess: () => { setShowForm(false); setName(''); void qc.invalidateQueries({ queryKey: ['ticketing', 'slas'] }); },
   });
-  const deleteMut = useMutation({ mutationFn: (id: string) => ticketingApi.deleteSla(id), onSuccess: () => void qc.invalidateQueries({ queryKey: ['ticketing', 'slas'] }) });
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState<TicketSla | null>(null);
+  const updateMut = useMutation({
+    mutationFn: (data: Record<string, unknown>) => ticketingApi.updateSla(editing!.id, data),
+    onSuccess: () => { setEditing(null); toast('SLA updated', 'success'); void qc.invalidateQueries({ queryKey: ['ticketing'] }); },
+    onError: (e) => toast(apiErrorMessage(e, 'Could not update the SLA'), 'error'),
+  });
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => ticketingApi.deleteSla(id),
+    onSuccess: () => { toast('SLA deleted', 'success'); void qc.invalidateQueries({ queryKey: ['ticketing', 'slas'] }); },
+    onError: (e) => toast(apiErrorMessage(e, 'Could not delete the SLA'), 'error'),
+  });
   const slas = data?.slas ?? [];
 
   return (
@@ -843,7 +857,10 @@ function SlasTab() {
                   <td className="px-5 py-3 text-xs text-slate-600">{s.resolutionTime} {s.timeUnit}</td>
                   <td className="px-5 py-3">{s.isActive ? <span className="text-xs font-semibold text-emerald-600">Active</span> : <span className="text-xs text-slate-400">Off</span>}</td>
                   {canManageSlas && (
-                    <td className="px-5 py-3 text-right"><button onClick={() => deleteMut.mutate(s.id)} className="text-slate-300 hover:text-red-500 text-xs cursor-pointer">Delete</button></td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => setEditing(s)} className="text-slate-500 hover:text-brand text-xs font-semibold mr-4 cursor-pointer">Edit</button>
+                      <button type="button" onClick={async () => { if (await confirm({ title: 'Delete SLA', message: `Delete "${s.name}"? This cannot be undone.`, confirmText: 'Delete' })) deleteMut.mutate(s.id); }} className="text-slate-400 hover:text-red-500 text-xs cursor-pointer">Delete</button>
+                    </td>
                   )}
                 </tr>
               ))}
@@ -851,6 +868,7 @@ function SlasTab() {
           </table>
         </div>
       )}
+      {editing && <SlaEditModal sla={editing} saving={updateMut.isPending} onSave={(d) => updateMut.mutate(d)} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -998,7 +1016,8 @@ function ReportsTab() {
   // entry, which is not a person and would filter to nothing.
   const realAssignees = (assignees ?? []).filter((a) => a.id !== ESCALATE_ADMINS_ID);
 
-  const activeFields = REPORT_FIELDS.filter((f) => fields.includes(f.key));
+  const reportFields = REPORT_FIELDS.filter((f) => isPlatformAdmin || f.key !== 'type');
+  const activeFields = reportFields.filter((f) => fields.includes(f.key));
 
   function openPickerThenGenerate() {
     setDraftFields(fields);
@@ -1128,7 +1147,7 @@ function ReportsTab() {
           Choose the columns for the report and its spreadsheet. Your selection is remembered on this device.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 max-h-[45vh] overflow-y-auto pr-1">
-          {REPORT_FIELDS.map((f) => {
+          {reportFields.map((f) => {
             const locked = f.key === 'ticketNumber';   // without it a row identifies nothing
             const checked = locked || draftFields.includes(f.key);
             return (
@@ -1245,7 +1264,7 @@ export default function AdminTicketing() {
           subtitle="Manage escalations from client organizations plus tickets." icon={Icons.board({ className: 'w-6 h-6' })} />
       ) : (
         <PageHeader eyebrow="Ticketing · Control System" title="Ticketing Dashboard"
-          subtitle="Manage tickets and projects — with ticket numbering, SLA timers, round-robin assignment, and an activity trail." icon={Icons.board({ className: 'w-6 h-6' })} />
+          subtitle="Manage tickets and projects — with ticket numbering, SLA timers, and an activity trail." icon={Icons.board({ className: 'w-6 h-6' })} />
       )}
 
       <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, delay: 0.04 }}
