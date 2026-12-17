@@ -75,7 +75,7 @@ jobs:
       # and let the DB-dependent failures turn the pipeline permanently red —
       # a red pipeline nobody trusts is worse than a narrow green one.
       - name: Unit tests
-        run: npx vitest run tests/response-sla.test.ts tests/ticket-mail.test.ts tests/sla-delete.test.ts tests/cache.test.ts tests/dashboard-aggregate.test.ts tests/agent-signing.test.ts tests/uploads.test.ts tests/permissions.test.ts tests/security-headers.test.ts tests/machine-protocol-v2.test.ts tests/machineAuth.test.ts tests/squid-agent-hmac.test.ts tests/squid-automation.test.ts tests/squid-control-routes.test.ts tests/squid-dispatch-safety.test.ts tests/squid-human-surface.test.ts tests/squid-acl-engine.test.ts
+        run: npx vitest run tests/push.test.ts tests/response-sla.test.ts tests/ticket-mail.test.ts tests/sla-delete.test.ts tests/cache.test.ts tests/dashboard-aggregate.test.ts tests/agent-signing.test.ts tests/uploads.test.ts tests/permissions.test.ts tests/security-headers.test.ts tests/machine-protocol-v2.test.ts tests/machineAuth.test.ts tests/squid-agent-hmac.test.ts tests/squid-automation.test.ts tests/squid-control-routes.test.ts tests/squid-dispatch-safety.test.ts tests/squid-human-surface.test.ts tests/squid-acl-engine.test.ts
         # config/env.ts validates the whole environment at IMPORT and calls
         # process.exit(1) when it fails. `.env` is gitignored, so on a runner every
         # test file that transitively imports it dies before a single assertion

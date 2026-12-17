@@ -16,6 +16,7 @@ interface AccessTokenPayload {
   prid?: string | null;
   sid?: string;
   type: 'access' | 'impersonation';
+  imp?: string;
 }
 
 // Throttle lastUsedAt writes: one update per session per minute keeps the
@@ -111,6 +112,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     role: payload.role,
     platformRoleId,
     permissions,
+    ...(payload.imp ? { impersonatedBy: payload.imp } : {}),
   };
   next();
 }

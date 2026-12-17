@@ -11,6 +11,7 @@ declare global {
         role: Role;
         /** Vendor-staff role id. Null for customer accounts (USER / ORG_ADMIN). */
         platformRoleId: string | null;
+        impersonatedBy?: string; // staff account acting as this user
         /**
          * Resolved once per request in auth.middleware. ALWAYS empty for customer
          * roles — `can()` refuses them before consulting this, so a stray entry

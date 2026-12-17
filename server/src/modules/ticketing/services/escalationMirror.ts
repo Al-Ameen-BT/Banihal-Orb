@@ -4,7 +4,7 @@ import * as db from '../ticketing.client';
 import { resolveTicketActor, resolveB2bIdentity } from '../identity';
 import { notify } from '../../notifications/notifications.service';
 import { sendTicketStatusEmail } from '../../mail/mail.service';
-import { formatStatusLabel } from './ticketNotify';
+import { formatStatusLabel, latestComment } from './ticketNotify';
 
 // ─── Escalation mirror: keep an escalated ticket and its admin copy in step ────
 // escalateTicket COPIES a ticket from the shared store (b2b_ticket) into the
@@ -240,6 +240,10 @@ export async function mirrorAdminTicketChanges(
           title: sourceTicket.title,
           oldStatus: formatStatusLabel(changes.status.old),
           newStatus: newLabel,
+          priority: sourceTicket.priority,
+          description: sourceTicket.description,
+          ticketId: sourceTicket.id,
+          latestComment: await latestComment(sourceTicket.id),
         }).catch(() => {});
       }
     }
