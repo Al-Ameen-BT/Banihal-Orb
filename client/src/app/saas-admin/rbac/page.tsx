@@ -14,6 +14,7 @@ import { ShimmerCard, ShimmerRow } from '@/components/ui/Shimmer';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import type { TicketSla, TicketPriority } from '@/lib/schemas';
+import { SlaEditModal } from '@/app/ticketing/shared';
 
 interface OrgItem {
   id: string;
@@ -552,13 +553,21 @@ function OrgSlasPanel() {
     onError: () => toast('Failed to create SLA', 'error'),
   });
 
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState<TicketSla | null>(null);
+  const updateMut = useMutation({
+    mutationFn: (data: Record<string, unknown>) => saasAdminApi.updateOrgSla(editing!.id, data),
+    onSuccess: () => { setEditing(null); toast('Organization SLA updated', 'success'); void qc.invalidateQueries({ queryKey: ['saas-admin', 'org-slas'] }); },
+    onError: () => toast('Failed to update SLA', 'error'),
+  });
+
   const deleteMut = useMutation({
     mutationFn: (id: string) => saasAdminApi.deleteOrgSla(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['saas-admin', 'org-slas'] });
       toast('Organization SLA deleted', 'success');
     },
-    onError: () => toast('Failed to delete SLA', 'error'),
+    onError: (e: unknown) => toast((e as { response?: { data?: { error?: string } } }).response?.data?.error ?? 'Failed to delete SLA', 'error'),
   });
 
   const slas = useMemo(() => {
@@ -688,7 +697,8 @@ function OrgSlasPanel() {
                   <td className="px-5 py-3">{s.isActive ? <span className="text-xs font-semibold text-emerald-600">Active</span> : <span className="text-xs text-slate-400">Off</span>}</td>
                   {canWrite && (
                     <td className="px-5 py-3 text-right">
-                      <button type="button" onClick={() => deleteMut.mutate(s.id)} className="text-xs text-slate-400 hover:text-red-600 cursor-pointer">
+                      <button type="button" onClick={() => setEditing(s)} className="text-xs font-semibold text-slate-500 hover:text-brand mr-4 cursor-pointer">Edit</button>
+                      <button type="button" onClick={async () => { if (await confirm({ title: 'Delete SLA', message: `Delete "${s.name}"? This cannot be undone.`, confirmText: 'Delete' })) deleteMut.mutate(s.id); }} className="text-xs text-slate-400 hover:text-red-600 cursor-pointer">
                         Delete
                       </button>
                     </td>
@@ -699,6 +709,7 @@ function OrgSlasPanel() {
           </table>
         </div>
       )}
+      {editing && <SlaEditModal sla={editing} saving={updateMut.isPending} onSave={(d) => updateMut.mutate(d)} onClose={() => setEditing(null)} />}
     </div>
   );
 }
