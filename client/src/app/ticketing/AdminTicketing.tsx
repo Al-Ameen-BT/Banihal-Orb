@@ -509,13 +509,13 @@ function ProjectsTab({ onViewTickets }: { onViewTickets: (projectId: string) => 
             <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Category</label><input value={category} onChange={(e) => setCategory(e.target.value)} className="input" /></div>
           </div>
           <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Description</label><input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} className="input" /></div>
+          {user?.role === 'ADMINISTRATOR' && (<>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Type</label>
               <select value={type} onChange={(e) => setType(e.target.value)} className="input">{['software', 'marketing', 'research', 'other'].map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Priority</label>
               <select value={priority} onChange={(e) => setPriority(e.target.value)} className="input">{['low', 'medium', 'high'].map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
           </div>
-          {user?.role === 'ADMINISTRATOR' && (
           <div className="rounded-lg border border-slate-200 p-3 space-y-2">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={rrEnabled} onChange={(e) => setRrEnabled(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-brand" />
@@ -527,7 +527,7 @@ function ProjectsTab({ onViewTickets }: { onViewTickets: (projectId: string) => 
               </select>
             )}
           </div>
-          )}
+          </>)}
           <GlowButton disabled={name.trim().length < 2 || createMut.isPending} loading={createMut.isPending}
             onClick={() => createMut.mutate({
               name: name.trim(), description: description.trim(), category, type, priority,
@@ -582,8 +582,10 @@ function ProjectsTab({ onViewTickets }: { onViewTickets: (projectId: string) => 
               <p className="text-xs text-slate-500 mt-1.5 flex-1">{p.description || '—'}</p>
               <div className="flex items-center gap-1.5 mt-3 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-600 bg-slate-100">{p.category}</span>
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-600 bg-slate-100">{p.type}</span>
-                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${priorityCls[p.priority]}`}>{p.priority}</span>
+                {user?.role === 'ADMINISTRATOR' && (<>
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-600 bg-slate-100">{p.type}</span>
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${priorityCls[p.priority]}`}>{p.priority}</span>
+                </>)}
               </div>
               <p className="text-[11px] text-slate-400 mt-2">{p.ticketCount} tickets · lead {p.lead?.name ?? '—'}</p>
               <div className="flex gap-2 mt-4 pt-3 border-t border-slate-100">
