@@ -12,8 +12,9 @@ vi.mock('web-push', () => ({
 const findMany = vi.fn();
 const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
 const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+const liveSession = vi.fn().mockResolvedValue({ id: 'rt1' });
 vi.mock('../src/config/database', () => ({
-  prisma: { pushSubscription: { findMany: (...a: unknown[]) => findMany(...a), deleteMany: (...a: unknown[]) => deleteMany(...a), updateMany: (...a: unknown[]) => updateMany(...a) } },
+  prisma: { refreshToken: { findFirst: (...a: unknown[]) => liveSession(...a) }, pushSubscription: { findMany: (...a: unknown[]) => findMany(...a), deleteMany: (...a: unknown[]) => deleteMany(...a), updateMany: (...a: unknown[]) => updateMany(...a) } },
 }));
 
 // ensureVapid() throws unless both halves are set, so these must land before
@@ -39,6 +40,16 @@ beforeEach(() => {
 describe('web push delivery', () => {
   it('reports configured when both VAPID halves are present', () => {
     expect(isPushConfigured()).toBe(true);
+  });
+
+  it('sends nothing to a signed-out or expired user, and keeps the row', async () => {
+    findMany.mockResolvedValue([sub('https://push.example/stale')]);
+    liveSession.mockResolvedValueOnce(null);
+
+    expect(await send()).toMatchObject({ total: 0, sent: 0 });
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(liveSession.mock.calls[0]![0].where.expiresAt.gt).toBeInstanceOf(Date);
   });
 
   it('retires the subscription when the push service says the endpoint is gone (410)', async () => {

@@ -24,6 +24,11 @@ export async function getVapidPublicKey(_req: Request, res: Response): Promise<v
 export async function subscribe(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const input = SubscribeSchema.parse(req.body);
+    // A borrowed session must not register the staff member's browser to the user.
+    if (req.user.impersonatedBy) {
+      res.json({ ok: true, skipped: 'impersonation' });
+      return;
+    }
     const userId = req.user.userId;
     const tenantId = req.user.customerId; // the app's tenant key
     const userAgent = input.userAgent ?? (typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 512) : undefined);

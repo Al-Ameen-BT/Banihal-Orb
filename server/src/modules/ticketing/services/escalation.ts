@@ -7,6 +7,7 @@ import { getTicketNumberFormat, resolveOrgCode } from './numberFormat';
 import { prisma } from '../../../config/database';
 import { sendTicketEmail } from '../../mail/mail.service';
 import { DEFAULT_ESCALATION_EMAIL, escalationRecipients, getEscalationEmail } from './escalationMail';
+import { latestComment } from './ticketNotify';
 import { notify } from '../../notifications/notifications.service';
 
 // ─── Escalation: client (b2b_ticket) → administrators (b2b_ticketing_admin) ────
@@ -235,6 +236,7 @@ export async function escalateTicket(
     const assigned = admins.find((a) => a.id === initialAdminAssigneeB2bId)?.name ?? 'Unassigned';
     // A failed settings read must not silence the mail.
     const mailbox = await getEscalationEmail().catch(() => DEFAULT_ESCALATION_EMAIL);
+    const comment = await runWithTicketDb('default', () => latestComment(sourceTicketId));
     await Promise.all(escalationRecipients(admins.map((a) => a.email), mailbox).map((to) => sendTicketEmail(to, {
       subject: `[${copy.ticketNumber}] Escalated by ${orgName}: ${source.title}`,
       intro: `${orgName} has escalated a ticket to Banihal Technologies.`,
@@ -244,6 +246,7 @@ export async function escalateTicket(
         ['Organisation', orgName],
         ['Title', source.title],
         ['Priority', source.priority],
+        ['Status', 'To Do'],
         ['Requested by', requester ? `${requester.name}${requester.email ? ` <${requester.email}>` : ''}` : '—'],
         ['Branch', source.branch ?? '—'],
         ['On-site support', source.onSiteSupportRequired ? 'Yes' : 'No'],
@@ -251,6 +254,7 @@ export async function escalateTicket(
       ],
       description: source.description,
       ticketId: copy.id,
+      latestComment: comment,
     })));
   })().catch((err) => console.error(`Escalation email failed for ${copy.ticketNumber}:`, err instanceof Error ? err.message : err));
 

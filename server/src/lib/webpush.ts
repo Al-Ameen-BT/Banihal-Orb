@@ -96,7 +96,17 @@ export interface SendToUserResult {
 // so one failing/dead device can never abort delivery to the others.
 export async function sendToUser({ userId, tenantId, payload }: SendToUserArgs): Promise<SendToUserResult> {
   ensureVapid();
-  const subs = await prisma.pushSubscription.findMany({ where: { userId, tenantId } });
+  let subs = await prisma.pushSubscription.findMany({ where: { userId, tenantId } });
+
+  // A saved device is not a signed-in user: sessions expire without any logout.
+  // Rows are kept, not deleted — token rotation leaves a momentary gap.
+  if (subs.length) {
+    const live = await prisma.refreshToken.findFirst({
+      where: { userId, expiresAt: { gt: new Date() }, user: { customer: { suspended: false } } },
+      select: { id: true },
+    });
+    if (!live) subs = [];
+  }
 
   const settled = await Promise.allSettled(subs.map((s) => sendToSubscription(s, payload)));
 

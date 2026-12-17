@@ -810,59 +810,62 @@ export async function sendServiceExpiryEmail(to: string, opts: { orgName: string
   }
 }
 
+export type MailComment = { author: { name: string } | null; content: string; createdAt: string };
+
+// The server runs in UTC; readers are in India.
+const mailTime = (d: Date): string =>
+  `${d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} IST`;
+
 export async function sendTicketStatusEmail(
   to: string,
-  opts: { ticketNumber: string; title: string; oldStatus: string; newStatus: string },
+  opts: {
+    ticketNumber: string; title: string; oldStatus: string; newStatus: string;
+    priority: string; description: string; ticketId: string; latestComment?: MailComment | undefined;
+  },
 ): Promise<void> {
-  const isConfigured = isSmtpConfigured();
-  const subject = `[${opts.ticketNumber}] Status updated to ${opts.newStatus}`;
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const bodyHtml = [
-    `<p style="margin:0 0 12px;">The status of ticket <strong>${esc(opts.ticketNumber)}</strong> has been updated.</p>`,
-    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">`,
-    `<tr><td style="padding:6px 0;color:#64748b;width:120px;">Ticket</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(opts.title)}</td></tr>`,
-    `<tr><td style="padding:6px 0;color:#64748b;">Previous status</td><td style="padding:6px 0;color:#475569;">${esc(opts.oldStatus)}</td></tr>`,
-    `<tr><td style="padding:6px 0;color:#64748b;">New status</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(opts.newStatus)}</td></tr>`,
-    `</table>`,
-  ].join('\n');
-  const text = `Ticket ${opts.ticketNumber} (${opts.title}) status updated from ${opts.oldStatus} to ${opts.newStatus}.`;
-
-  if (!isConfigured) {
-    console.log(`[Email Mock - SMTP Not Configured] Ticket status email to ${to}: ${subject}`);
-    return;
-  }
-
-  try {
-    await transporter.sendMail({
-      from: `"${BRAND_NAME}" <${env.MAIL_FROM}>`,
-      to,
-      subject,
-      html: emailShell({ bodyHtml, to }),
-      text,
-    });
-  } catch (error) {
-    console.error('Error sending ticket status email:', error);
-  }
+  await sendTicketEmail(to, {
+    subject: `[${opts.ticketNumber}] Status updated to ${opts.newStatus}`,
+    intro: `The status of ticket ${opts.ticketNumber} has been updated.`,
+    rows: [
+      ['Ticket', opts.ticketNumber],
+      ['Title', opts.title],
+      ['Priority', opts.priority],
+      ['Previous status', opts.oldStatus],
+      ['Status', opts.newStatus],
+    ],
+    description: opts.description,
+    ticketId: opts.ticketId,
+    latestComment: opts.latestComment,
+  });
 }
 
-// Ticket mail (assignment, escalation). Every value is user text, so it is escaped here.
+// Shared by status, assignment and escalation mail. Every value is user text, so it is escaped here.
 export async function sendTicketEmail(
   to: string,
-  opts: { subject: string; intro: string; rows: [string, string][]; description: string; ticketId: string },
+  opts: {
+    subject: string; intro: string; rows: [string, string][]; description: string; ticketId: string;
+    latestComment?: MailComment | undefined;
+  },
 ): Promise<void> {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const link = `${appUrl()}/ticketing?ticket=${encodeURIComponent(opts.ticketId)}`;
   const description = opts.description.length > 2000 ? `${opts.description.slice(0, 2000)}…` : opts.description;
+  const rows: [string, string][] = [...opts.rows, ['Time of update', mailTime(new Date())]];
+  const c = opts.latestComment;
+  const commentBy = c ? `${c.author?.name ?? 'Unknown'}, ${mailTime(new Date(c.createdAt))}` : '';
+  const comment = c ? (c.content.length > 2000 ? `${c.content.slice(0, 2000)}…` : c.content) : 'No comments yet.';
   const bodyHtml = [
     `<p style="margin:0 0 12px;">${esc(opts.intro)}</p>`,
     `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">`,
-    ...opts.rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#64748b;width:130px;vertical-align:top;">${esc(k)}</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(v)}</td></tr>`),
+    ...rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#64748b;width:130px;vertical-align:top;">${esc(k)}</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(v)}</td></tr>`),
     `</table>`,
     `<p style="margin:12px 0 4px;color:#64748b;font-size:13px;">Description</p>`,
-    `<p style="margin:0 0 20px;font-size:14px;white-space:pre-wrap;">${esc(description)}</p>`,
+    `<p style="margin:0 0 16px;font-size:14px;white-space:pre-wrap;">${esc(description)}</p>`,
+    `<p style="margin:12px 0 4px;color:#64748b;font-size:13px;">Latest comment${commentBy ? ` · ${esc(commentBy)}` : ''}</p>`,
+    `<p style="margin:0 0 20px;font-size:14px;white-space:pre-wrap;">${esc(comment)}</p>`,
     `<p style="margin:0;"><a href="${link}" style="display:inline-block;background:${BRAND_COLOR};color:#ffffff;text-decoration:none;font-weight:600;padding:11px 22px;border-radius:8px;">Open ticket</a></p>`,
   ].join('\n');
-  const text = [opts.intro, '', ...opts.rows.map(([k, v]) => `${k}: ${v}`), '', description, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
+  const text = [opts.intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', description, '', `Latest comment${commentBy ? ` (${commentBy})` : ''}: ${comment}`, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
 
   if (!isSmtpConfigured()) {
     console.log(`[Email Mock - SMTP Not Configured] Ticket email to ${to}: ${opts.subject}`);
