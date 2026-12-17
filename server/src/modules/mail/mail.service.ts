@@ -844,3 +844,33 @@ export async function sendTicketStatusEmail(
     console.error('Error sending ticket status email:', error);
   }
 }
+
+// Ticket mail (assignment, escalation). Every value is user text, so it is escaped here.
+export async function sendTicketEmail(
+  to: string,
+  opts: { subject: string; intro: string; rows: [string, string][]; description: string; ticketId: string },
+): Promise<void> {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const link = `${appUrl()}/ticketing?ticket=${encodeURIComponent(opts.ticketId)}`;
+  const description = opts.description.length > 2000 ? `${opts.description.slice(0, 2000)}…` : opts.description;
+  const bodyHtml = [
+    `<p style="margin:0 0 12px;">${esc(opts.intro)}</p>`,
+    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">`,
+    ...opts.rows.map(([k, v]) => `<tr><td style="padding:6px 0;color:#64748b;width:130px;vertical-align:top;">${esc(k)}</td><td style="padding:6px 0;color:#0f172a;font-weight:600;">${esc(v)}</td></tr>`),
+    `</table>`,
+    `<p style="margin:12px 0 4px;color:#64748b;font-size:13px;">Description</p>`,
+    `<p style="margin:0 0 20px;font-size:14px;white-space:pre-wrap;">${esc(description)}</p>`,
+    `<p style="margin:0;"><a href="${link}" style="display:inline-block;background:${BRAND_COLOR};color:#ffffff;text-decoration:none;font-weight:600;padding:11px 22px;border-radius:8px;">Open ticket</a></p>`,
+  ].join('\n');
+  const text = [opts.intro, '', ...opts.rows.map(([k, v]) => `${k}: ${v}`), '', description, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
+
+  if (!isSmtpConfigured()) {
+    console.log(`[Email Mock - SMTP Not Configured] Ticket email to ${to}: ${opts.subject}`);
+    return;
+  }
+  try {
+    await transporter.sendMail({ from: `"${BRAND_NAME}" <${env.MAIL_FROM}>`, to, subject: opts.subject, html: emailShell({ bodyHtml, to }), text });
+  } catch (error) {
+    console.error('Error sending ticket email:', error);
+  }
+}

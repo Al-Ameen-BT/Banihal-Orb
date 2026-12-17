@@ -9,6 +9,7 @@ import {
   CreateAnnouncementSchema, UpdateAnnouncementSchema,
   ListEscalationsSchema, UpdateEscalationSchema,
   TicketNumberFormatSchema,
+  EscalationEmailSchema,
   InviteStaffSchema, UpdateSadminSchema, CreatePlatformRoleSchema, UpdatePlatformRoleSchema,
   RedeemImpersonationSchema, DeleteOrgSchema,
 } from './saas-admin.schema';
@@ -25,6 +26,18 @@ import { getTicketNumberFormat as readTicketNumberFormat } from '../ticketing/se
 import { runWithTicketDb } from '../../config/ticketDatabase';
 import * as ticketingService from '../ticketing/ticketing.service';
 import { CreateSlaSchema } from '../ticketing/ticketing.schema';
+
+import { getEscalationEmail as readEscalationEmail } from '../ticketing/services/escalationMail';
+export async function getEscalationEmail(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try { res.json({ email: await readEscalationEmail() }); } catch (err) { next(err); }
+}
+
+export async function updateEscalationEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { email } = EscalationEmailSchema.parse(req.body);
+    res.json(await saasAdminService.updateEscalationEmail(email, req.user.userId));
+  } catch (err) { next(err); }
+}
 
 export async function getTicketNumberFormat(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

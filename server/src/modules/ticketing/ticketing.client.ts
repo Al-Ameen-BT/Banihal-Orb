@@ -449,7 +449,12 @@ export async function updateSlaRow(id: string, data: Parameters<typeof ticketPri
   const row = await getTicketDb().sLAs.update({ where: { id }, data });
   return toSlaDTO(row);
 }
-export function deleteSlaById(id: string) {
+export async function deleteSlaById(id: string) {
+  // Tickets keep a foreign key to their policy, so a used one can only be switched off.
+  const used = await getTicketDb().tickets.count({ where: { SLAId: id } });
+  if (used > 0) {
+    throw Object.assign(new Error(`This policy is used by ${used} ticket${used === 1 ? '' : 's'}. Edit it and turn it off instead.`), { status: 409, code: 'SLA_IN_USE' });
+  }
   return getTicketDb().sLAs.delete({ where: { id } });
 }
 

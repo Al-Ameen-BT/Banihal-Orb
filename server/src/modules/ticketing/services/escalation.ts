@@ -5,6 +5,8 @@ import { resolveTicketActor, resolveB2bIdentity } from '../identity';
 import { nextGlobalTicketNumber } from '../utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './numberFormat';
 import { prisma } from '../../../config/database';
+import { sendTicketEmail } from '../../mail/mail.service';
+import { DEFAULT_ESCALATION_EMAIL, escalationRecipients, getEscalationEmail } from './escalationMail';
 import { notify } from '../../notifications/notifications.service';
 
 // ─── Escalation: client (b2b_ticket) → administrators (b2b_ticketing_admin) ────
@@ -88,6 +90,7 @@ export async function escalateTicket(
   ]));
 
   let initialAdminAssigneeB2bId: string | null = null;
+  let copy = { id: '', ticketNumber: '' };
 
   await runWithTicketDb('admin', async () => {
     const actor = await resolveTicketActor(b2bUserId, platformRole);
@@ -169,6 +172,8 @@ export async function escalateTicket(
     }
     if (!created) throw Object.assign(new Error('Could not allocate an escalation ticket number'), { status: 500, code: 'TICKET_NUMBER_RACE' });
 
+    copy = { id: createdTicketId, ticketNumber };
+
     // Copy ticket attachments (shared b2b-uploads volume on disk, new DB rows in admin store).
     for (const a of sourceAttachments) {
       if (!a.filename && !a.path) continue;
@@ -222,6 +227,32 @@ export async function escalateTicket(
     });
     await db.writeActivity({ type: 'updated', ticketId: sourceTicketId, userId: actor.id, field: 'escalated', newValue: true, description: 'Escalated to Banihal Technologies' });
   });
+
+  // Every platform administrator and the support mailbox get the details. Never awaited: the
+  // escalation is already committed and must not fail or stall on SMTP.
+  void (async () => {
+    const admins = await prisma.user.findMany({ where: { role: 'ADMINISTRATOR' }, select: { id: true, email: true, name: true } });
+    const assigned = admins.find((a) => a.id === initialAdminAssigneeB2bId)?.name ?? 'Unassigned';
+    // A failed settings read must not silence the mail.
+    const mailbox = await getEscalationEmail().catch(() => DEFAULT_ESCALATION_EMAIL);
+    await Promise.all(escalationRecipients(admins.map((a) => a.email), mailbox).map((to) => sendTicketEmail(to, {
+      subject: `[${copy.ticketNumber}] Escalated by ${orgName}: ${source.title}`,
+      intro: `${orgName} has escalated a ticket to Banihal Technologies.`,
+      rows: [
+        ['Ticket', copy.ticketNumber],
+        ['Organisation ticket', source.ticketNumber],
+        ['Organisation', orgName],
+        ['Title', source.title],
+        ['Priority', source.priority],
+        ['Requested by', requester ? `${requester.name}${requester.email ? ` <${requester.email}>` : ''}` : '—'],
+        ['Branch', source.branch ?? '—'],
+        ['On-site support', source.onSiteSupportRequired ? 'Yes' : 'No'],
+        ['Assigned to', assigned],
+      ],
+      description: source.description,
+      ticketId: copy.id,
+    })));
+  })().catch((err) => console.error(`Escalation email failed for ${copy.ticketNumber}:`, err instanceof Error ? err.message : err));
 
   return { escalated: true, ticketNumber: source.ticketNumber };
 }

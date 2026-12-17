@@ -164,6 +164,40 @@ function TicketNumberingCard() {
   );
 }
 
+function EscalationEmailCard() {
+  const qc = useQueryClient();
+  const { can } = useAuth();
+  const canEdit = can('orgs.manage');
+  const { data } = useQuery<{ email: string }>({
+    queryKey: ['saas-admin', 'escalation-email'],
+    queryFn: () => saasAdminApi.getEscalationEmail().then((r) => r.data as { email: string }),
+  });
+  const [email, setEmail] = useState('');
+  useEffect(() => { if (data) setEmail(data.email); }, [data]);
+  const mut = useMutation({
+    mutationFn: (value: string) => saasAdminApi.updateEscalationEmail(value),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['saas-admin', 'escalation-email'] }),
+  });
+
+  return (
+    <div>
+      <h2 className="text-base font-semibold text-slate-900 mb-4">Escalation Email</h2>
+      <form className="card p-5 space-y-4" onSubmit={(e) => { e.preventDefault(); mut.mutate(email); }}>
+        <p className="text-xs text-slate-500">Every escalated ticket is mailed to all platform administrators and to this address.</p>
+        <input type="email" required value={email} disabled={!canEdit} onChange={(e) => { mut.reset(); setEmail(e.target.value); }}
+          aria-label="Escalation email address" className="input !py-1.5 text-sm disabled:opacity-60" />
+        {mut.isError && <p className="text-xs text-red-600">Could not save. Check the address and try again.</p>}
+        {canEdit && (
+          <div className="flex items-center gap-3">
+            <GlowButton type="submit" loading={mut.isPending} disabled={mut.isPending || !data || email.trim() === data.email}>Save Address</GlowButton>
+            {mut.isSuccess && <span className="text-sm font-medium text-emerald-600">Saved</span>}
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}
+
 // ─── Helpers / atoms ─────────────────────────────────────────────────────────
 function Badge({ text, cls }: { text: string; cls: string }) {
   return <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold ${cls}`}>{text}</span>;
@@ -862,6 +896,7 @@ function SadminPage() {
             {/* ─── Ticket numbering (platform-wide ID format) ─────────────── */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <TicketNumberingCard />
+              <EscalationEmailCard />
             </div>
 
           </div>
