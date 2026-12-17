@@ -227,7 +227,7 @@ export async function mirrorAdminTicketChanges(
           customerId: recipient.tenantId,
           kind: 'ticket_status_changed',
           title: `${sourceTicket.ticketNumber} status → ${newLabel}`,
-          body: sourceTicket.title,
+          body: `${sourceTicket.title} · ${formatStatusLabel(changes.status.old)} → ${newLabel} · ${sourceTicket.priority} priority`,
           url: `/ticketing?ticket=${sourceTicket.id}`,
           ...(actorB2b ? { actorId: actorB2b.userId } : {}),
           entityId: sourceTicket.id,
