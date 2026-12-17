@@ -25,6 +25,16 @@ const STATUS_LABEL: Record<string, string> = {
 
 export const formatStatusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
 
+// Best-effort: a mail without the comment beats no mail.
+export async function latestComment(ticketId: string) {
+  try {
+    const all = await db.listComments(ticketId);
+    return all[all.length - 1];
+  } catch {
+    return undefined;
+  }
+}
+
 export interface AssignmentNotification {
   ticket: TicketDTO;
   assigneeTicketUserId: string | null;
@@ -86,6 +96,7 @@ export async function notifyTicketAssigned({
     ],
     description: ticket.description,
     ticketId: ticket.id,
+    latestComment: await latestComment(ticket.id),
   });
 }
 
@@ -153,6 +164,10 @@ export async function notifyTicketStatusChanged({
       title: ticket.title,
       oldStatus: formatStatusLabel(oldStatus),
       newStatus: label,
+      priority: PRIORITY_LABEL[ticket.priority] ?? ticket.priority,
+      description: ticket.description,
+      ticketId: ticket.id,
+      latestComment: await latestComment(ticket.id),
     }).catch(() => {});
   }
 }
