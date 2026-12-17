@@ -218,4 +218,16 @@ describe('ticket status & assignment notifications', () => {
       url: '/ticketing?ticket=tkt-1',
     }));
   });
+
+  it("never tells an organisation about the platform copy, which has the platform's number", async () => {
+    resolveB2bIdentityMock.mockImplementation(async (id: string) => ({ userId: `b2b-${id}`, tenantId: 'org-acme' }));
+    // prisma.user.findUnique is mocked to null here: no recipient is a platform administrator.
+    await notifyTicketStatusChanged({
+      ticket: { ...baseTicket, ticketNumber: 'TKT-ACME-009', labels: ['escalated', 'src:TKT-ACME-001'], optionalContactEmail: 'c@acme.test' } as never,
+      oldStatus: 'todo',
+      newStatus: 'in_progress',
+      actorTicketUserId: 'adm-actor',
+    });
+    expect(notifyMock).not.toHaveBeenCalled();
+  });
 });

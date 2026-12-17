@@ -296,7 +296,7 @@ export function OrgNotifications() {
       fetchItems={(since) => fetchWithDurableFeed(since, async (s) => {
         const { data } = await ticketingApi.getAlerts(s);
         const res = data as { tickets: TicketDTO[]; now: string };
-        return { now: res.now, items: res.tickets.map((t) => ({ id: t.id, title: `${t.ticketNumber} ${t.title}`, subtitle: `${t.reporter?.name ?? 'Unknown'} · ${t.type}`, tone: priorityDot[t.priority], href: `/ticketing?ticket=${t.id}` })) };
+        return { now: res.now, items: res.tickets.map((t) => ({ id: t.id, title: `${t.ticketNumber} ${t.title}`, subtitle: `${t.reporter?.name ?? 'Unknown'} · ${t.priority} priority`, tone: priorityDot[t.priority], href: `/ticketing?ticket=${t.id}` })) };
       })} />
   );
 }
