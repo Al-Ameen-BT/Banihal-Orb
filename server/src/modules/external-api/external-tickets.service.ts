@@ -1,4 +1,5 @@
 import { Request } from 'express';
+import { userLabels } from '../ticketing/labels';
 import { getTicketDb } from '../../config/ticketDatabase';
 import { audit } from '../../lib/audit';
 import * as ticketing from '../ticketing/ticketing.service';
@@ -57,7 +58,7 @@ export async function createTicket(req: Request, input: ExternalCreateTicketInpu
   const { orgCustomerId, customerId, ...rest } = input;
   // Every external ticket starts pending approval; the platform UI or Slack
   // interaction handler clears the label on approve/decline.
-  const labels = [...(rest.labels ?? []), 'pending:approval'];
+  const labels = [...userLabels(rest.labels ?? []), 'pending:approval'];
 
   const dto = await runExternalStore(req, async () => {
     const persona = await getTicketDb().users.findUnique({ where: { id: input.assigneeId }, select: { id: true } });

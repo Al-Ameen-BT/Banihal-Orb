@@ -14,6 +14,7 @@ vi.mock('../src/modules/notifications/notifications.service', () => ({
   notify: (...args: unknown[]) => notifyMock(...args),
 }));
 
+const createCommentMock = vi.fn();
 const listWatchersMock = vi.fn().mockResolvedValue([]);
 const writeActivityMock = vi.fn().mockResolvedValue(undefined);
 const updateTicketRowMock = vi.fn().mockResolvedValue(undefined);
@@ -24,7 +25,7 @@ vi.mock('../src/modules/ticketing/ticketing.client', () => ({
   writeActivity: (...args: unknown[]) => writeActivityMock(...args),
   getTicketById: (...args: unknown[]) => getTicketByIdMock(...args),
   getOrCreateUserByEmail: vi.fn().mockResolvedValue('default-support-user'),
-  createComment: vi.fn(),
+  createComment: (...args: unknown[]) => createCommentMock(...args),
   addCommentAttachment: vi.fn(),
   updateTicketRow: (...args: unknown[]) => updateTicketRowMock(...args),
 }));
@@ -79,7 +80,7 @@ vi.mock('../src/config/database', () => ({
 const { notifyTicketAssigned, notifyTicketStatusChanged } = await import(
   '../src/modules/ticketing/services/ticketNotify'
 );
-const { mirrorStatusUpdate } = await import(
+const { mirrorStatusUpdate, mirrorComment } = await import(
   '../src/modules/ticketing/services/escalationMirror'
 );
 
@@ -113,6 +114,7 @@ const baseTicket = {
 
 beforeEach(() => {
   notifyMock.mockClear();
+  createCommentMock.mockReset();
   listWatchersMock.mockReset().mockResolvedValue([]);
   writeActivityMock.mockClear();
   updateTicketRowMock.mockClear();
@@ -123,6 +125,15 @@ beforeEach(() => {
   findFirstTicketMock.mockReset();
   findUniqueUserMock.mockReset();
   currentScope = 'default';
+});
+
+describe('escalation pairing', () => {
+  it('ignores a src: label on a shared-store ticket, so a comment cannot land on another ticket', async () => {
+    currentScope = 'default';
+    findUniqueTicketMock.mockResolvedValue({ ticketNumber: 'TKT-EVIL-001', labels: ['src:TKT-VICTIM-001'] });
+    await mirrorComment('evil-ticket', 'evil-user', 'hello');
+    expect(createCommentMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('ticket status & assignment notifications', () => {

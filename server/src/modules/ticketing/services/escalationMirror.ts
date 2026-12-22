@@ -34,7 +34,9 @@ async function findLink(ticketId: string): Promise<Link | null> {
   });
   if (!me) return null;
 
-  const srcLabel = me.labels.find((l) => l.startsWith(SRC_PREFIX));
+  // Only a copy in the platform store is paired by `src:`. In the shared store the label is
+  // user-reachable text, and trusting it would let one organisation write onto another's ticket.
+  const srcLabel = getTicketDbScope() === 'admin' ? me.labels.find((l) => l.startsWith(SRC_PREFIX)) : undefined;
   if (srcLabel) {
     // This IS the admin copy → its source lives in the shared store.
     const sourceNumber = srcLabel.slice(SRC_PREFIX.length);

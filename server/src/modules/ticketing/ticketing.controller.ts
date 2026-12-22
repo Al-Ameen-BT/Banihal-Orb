@@ -10,6 +10,7 @@ import * as db from './ticketing.client';
 import * as escalation from './services/escalation';
 import { listAdminAssignees } from './services/adminAssignees';
 import { getAssigneeSettings, dropHiddenStaff } from './services/assigneeSettings';
+import { isReservedLabel, userLabels } from './labels';
 import { listMentionCandidates as listPlatformMentionCandidates } from './services/mentionCandidates';
 import { resolveTicketActor } from './identity';
 import { aggregate } from './services/dashboardAggregate';
@@ -192,9 +193,11 @@ export async function createTicket(req: Request, res: Response, next: NextFuncti
     // New Ticket form is the only surface that offers them). Silently drop them for every
     // other role rather than 403 — no org-level client sends them, so a rejection could
     // only ever come from a hand-rolled request trying to pick another org's client.
-    const input = req.user.role === 'ADMINISTRATOR'
+    const roleInput = req.user.role === 'ADMINISTRATOR'
       ? parsed
       : { ...parsed, customerId: undefined, contactPerson: undefined, customerEmail: undefined };
+    // Reserved labels (src:, escalated, pending:…) are system state, never user input.
+    const input = roleInput.labels ? { ...roleInput, labels: userLabels(roleInput.labels) } : roleInput;
     const me = await actor(req);
 
     // Org admin picked "Banihal Support" as the assignee: create the
@@ -245,7 +248,11 @@ export async function updateTicket(req: Request, res: Response, next: NextFuncti
     const core = await db.getTicketCore(req.params['id']!);
     if (!core) throw notFound('Ticket');
     await assertCanEditTicket(req, core);
-    const ticket = await service.updateTicket(me.id, req.params['id']!, input);
+    // `labels` replaces the whole set: keep the system's labels, take only the user's own.
+    const patch = input.labels
+      ? { ...input, labels: [...(core.labels ?? []).filter(isReservedLabel), ...userLabels(input.labels)] }
+      : input;
+    const ticket = await service.updateTicket(me.id, req.params['id']!, patch);
     if (input.status !== undefined && input.status !== core.status) {
       emitDecisionWebhookNext(ticket, req.user.customerId);
     }
