@@ -10,6 +10,7 @@ import {
   ListEscalationsSchema, UpdateEscalationSchema,
   TicketNumberFormatSchema,
   EscalationEmailSchema,
+  AssigneeSettingsSchema,
   InviteStaffSchema, UpdateSadminSchema, CreatePlatformRoleSchema, UpdatePlatformRoleSchema,
   RedeemImpersonationSchema, DeleteOrgSchema,
 } from './saas-admin.schema';
@@ -28,8 +29,48 @@ import * as ticketingService from '../ticketing/ticketing.service';
 import { CreateSlaSchema } from '../ticketing/ticketing.schema';
 
 import { getEscalationEmail as readEscalationEmail } from '../ticketing/services/escalationMail';
+import { getAssigneeSettings } from '../ticketing/services/assigneeSettings';
+import * as ticketDb from '../ticketing/ticketing.client';
+import { invalidate } from '../../lib/cache';
+import { audit } from '../../lib/audit';
+import { prisma } from '../../config/database';
 export async function getEscalationEmail(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try { res.json({ email: await readEscalationEmail() }); } catch (err) { next(err); }
+}
+
+// What this organisation's admins may pick in the Assignee list, plus the staff to pick from.
+export async function getAssigneeSettingsForOrg(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = req.params['id']!;
+    const [rules, staff] = await Promise.all([
+      getAssigneeSettings(id),
+      runWithTicketDb('default', () => ticketDb.listOrgStaff(id)),
+    ]);
+    const hidden = new Set(rules.hiddenEmails);
+    res.json({
+      escalateOption: rules.escalateOption,
+      staff: staff.map((s) => ({ name: s.name, email: s.email, role: s.role, hidden: hidden.has(s.email.toLowerCase()) })),
+    });
+  } catch (err) { next(err); }
+}
+
+export async function updateAssigneeSettingsForOrg(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = req.params['id']!;
+    const input = AssigneeSettingsSchema.parse(req.body);
+    if (!(await prisma.customer.findUnique({ where: { id }, select: { id: true } }))) {
+      throw Object.assign(new Error('Organization not found'), { status: 404, code: 'NOT_FOUND' });
+    }
+    await prisma.orgAssigneeSetting.upsert({
+      where: { customerId: id },
+      create: { customerId: id, ...input, updatedById: req.user.userId },
+      update: { ...input, updatedById: req.user.userId },
+    });
+    // The org admins' list is cached in the shared store; drop it so the change shows at once.
+    await runWithTicketDb('default', () => invalidate('assignees'));
+    await audit({ action: 'ORG_UPDATED', performedById: req.user.userId, targetId: id, customerId: id, metadata: { assigneeList: input } });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 }
 
 export async function updateEscalationEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
