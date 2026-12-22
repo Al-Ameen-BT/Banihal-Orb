@@ -9,6 +9,7 @@ datasource db {
 
 model Customer {
   id            String                @id @default(cuid())
+  assigneeSetting OrgAssigneeSetting?
   name          String
   slug          String                @unique
   plan          Plan                  @default(FREE)
@@ -94,6 +95,15 @@ model TicketNumberSetting {
 }
 
 // Extra mailbox that receives every escalation, next to the platform administrators.
+model OrgAssigneeSetting {
+  customerId     String   @id
+  escalateOption Boolean  @default(true)
+  hiddenEmails   String[] @default([])
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
 model EscalationMailSetting {
   id          String   @id @default("default")
   email       String

@@ -27,6 +27,11 @@ export const TicketNumberFormatSchema = z.object({
 });
 export type TicketNumberFormatInput = z.infer<typeof TicketNumberFormatSchema>;
 
+export const AssigneeSettingsSchema = z.object({
+  escalateOption: z.boolean(),
+  hiddenEmails: z.array(z.string().trim().toLowerCase().email().max(255)).max(500),
+});
+
 export const EscalationEmailSchema = z.object({ email: z.string().trim().toLowerCase().email().max(255) });
 
 export const ToggleFlagSchema = z.object({

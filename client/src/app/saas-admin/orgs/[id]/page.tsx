@@ -837,6 +837,7 @@ export default function OrgDetailPage() {
                   </div>
                   <OrgCodeRow orgId={orgId} current={org.orgCode} />
                   <OrgFeaturesRow orgId={orgId} disabled={org.disabledFeatures ?? []} />
+                  <OrgAssigneeListRow orgId={orgId} />
                 </div>
               </motion.div>
             </div>
@@ -1131,6 +1132,56 @@ function OrgFeaturesRow({ orgId, disabled }: { orgId: string; disabled: string[]
             </label>
           );
         })}
+      </div>
+      {error && <p className="text-[11px] text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+// What this organisation's admins may pick in the ticket Assignee dropdown.
+function OrgAssigneeListRow({ orgId }: { orgId: string }) {
+  const qc = useQueryClient();
+  const { data } = useQuery<{ escalateOption: boolean; staff: { name: string; email: string; role: string; hidden: boolean }[] }>({
+    queryKey: ['org-assignee-settings', orgId],
+    queryFn: () => saasAdminApi.getAssigneeSettings(orgId).then((r) => r.data),
+  });
+  const [error, setError] = useState('');
+  const mut = useMutation({
+    mutationFn: (next: { escalateOption: boolean; hiddenEmails: string[] }) => saasAdminApi.updateAssigneeSettings(orgId, next),
+    onSuccess: () => { setError(''); void qc.invalidateQueries({ queryKey: ['org-assignee-settings', orgId] }); },
+    onError: (e: unknown) => setError((e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Failed to save'),
+  });
+  if (!data) return null;
+  const hiddenEmails = data.staff.filter((s) => s.hidden).map((s) => s.email.toLowerCase());
+  const save = (escalateOption: boolean, hidden: string[]) => mut.mutate({ escalateOption, hiddenEmails: hidden });
+
+  return (
+    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+      <div>
+        <p className="text-sm font-medium text-slate-700">Ticket Assignee List</p>
+        <p className="text-[11px] text-slate-400">What this organization&apos;s admins can pick when assigning a ticket.</p>
+      </div>
+      <label className="flex items-center justify-between gap-2 cursor-pointer">
+        <span className="text-xs text-slate-700">Banihal Support (escalate on creation)</span>
+        <input type="checkbox" checked={data.escalateOption} disabled={mut.isPending}
+          onChange={(e) => save(e.target.checked, hiddenEmails)}
+          className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer disabled:opacity-50" />
+      </label>
+      <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+        {data.staff.length === 0 && <p className="text-[11px] text-slate-400">No assignable staff in this organization.</p>}
+        {data.staff.map((s) => (
+          <label key={s.email} className="flex items-center justify-between gap-2 cursor-pointer">
+            <span className="min-w-0">
+              <span className="block text-xs text-slate-700 truncate">{s.name}</span>
+              <span className="block text-[10px] text-slate-400 truncate">{s.email}</span>
+            </span>
+            <input type="checkbox" checked={!s.hidden} disabled={mut.isPending} aria-label={`Show ${s.name} in the assignee list`}
+              onChange={(e) => save(data.escalateOption, e.target.checked
+                ? hiddenEmails.filter((h) => h !== s.email.toLowerCase())
+                : [...hiddenEmails, s.email.toLowerCase()])}
+              className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand cursor-pointer disabled:opacity-50 flex-shrink-0" />
+          </label>
+        ))}
       </div>
       {error && <p className="text-[11px] text-red-600">{error}</p>}
     </div>

@@ -9,6 +9,7 @@ import * as service from './ticketing.service';
 import * as db from './ticketing.client';
 import * as escalation from './services/escalation';
 import { listAdminAssignees } from './services/adminAssignees';
+import { getAssigneeSettings, dropHiddenStaff } from './services/assigneeSettings';
 import { listMentionCandidates as listPlatformMentionCandidates } from './services/mentionCandidates';
 import { resolveTicketActor } from './identity';
 import { aggregate } from './services/dashboardAggregate';
@@ -207,6 +208,9 @@ export async function createTicket(req: Request, res: Response, next: NextFuncti
           { status: 403, code: 'FORBIDDEN' },
         );
       }
+      if (!(await getAssigneeSettings(req.user.customerId!)).escalateOption) {
+        throw Object.assign(new Error('Escalating on creation is turned off for your organization.'), { status: 403, code: 'ASSIGNEE_OPTION_DISABLED' });
+      }
       const ticket = await service.createTicket(me.id, { ...input, assigneeId: null }, req.user.customerId, req.user.role);
       await auditTicket(req, 'TICKET_CREATED', ticket);
       await escalation.escalateTicket(req.user.userId, req.user.role, ticket.id);
@@ -338,9 +342,13 @@ export async function listAssignees(req: Request, res: Response, next: NextFunct
     // or a warm entry from org A would be served to org B.
     const assignees = await cached(cacheKey('assignees', req.user.role, req.user.customerId ?? 'none'), TTL.reference, async () => {
       const staff = req.user.customerId ? await db.listOrgStaff(req.user.customerId) : [];
-      return req.user.role === 'ORG_ADMIN'
-        ? [{ id: ESCALATE_ADMINS_ID, name: 'Banihal Support', email: '', role: 'ADMINISTRATOR' }, ...staff]
-        : staff;
+      if (req.user.role !== 'ORG_ADMIN') return staff;
+      // Platform administrators decide, per organisation, what an org admin may pick.
+      const rules = await getAssigneeSettings(req.user.customerId!);
+      return [
+        ...(rules.escalateOption ? [{ id: ESCALATE_ADMINS_ID, name: 'Banihal Support', email: '', role: 'ADMINISTRATOR' }] : []),
+        ...dropHiddenStaff(staff, rules),
+      ];
     });
     res.json({ assignees });
   } catch (err) { next(err); }
