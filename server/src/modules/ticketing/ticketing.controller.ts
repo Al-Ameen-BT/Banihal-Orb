@@ -220,6 +220,9 @@ export async function createTicket(req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    if (req.user.role === 'ORG_ADMIN' && !input.assigneeId) {
+      throw Object.assign(new Error('Choose an assignee for the ticket.'), { status: 400, code: 'ASSIGNEE_REQUIRED' });
+    }
     const ticket = await service.createTicket(me.id, input, req.user.customerId, req.user.role);
     await auditTicket(req, 'TICKET_CREATED', ticket);
     // The Notification row is the delivery guarantee of the "ticket notification"

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Role } from '@/lib/schemas';
+import FeatureLockedDialog from '@/components/ui/FeatureLockedDialog';
 
 interface RoleGuardProps {
   allowedRoles: Role[];
@@ -28,19 +29,21 @@ export default function RoleGuard({ allowedRoles, permission, platformPermission
   const { user, loading, can, hasFeature } = useAuth();
   const router = useRouter();
   const isStaff = user?.role === 'ADMINISTRATOR';
-  const allowed =
+  const allowedIgnoringFeature =
     !!user &&
     allowedRoles.includes(user.role) &&
     (!permission || can(permission)) &&
-    (!platformPermission || !isStaff || can(platformPermission)) &&
-    (!feature || isStaff || hasFeature(feature));
+    (!platformPermission || !isStaff || can(platformPermission));
+  // Allowed in every way except the org's feature switch: explain, do not bounce to 403.
+  const featureOff = allowedIgnoringFeature && !!feature && !isStaff && !hasFeature(feature);
+  const allowed = allowedIgnoringFeature && !featureOff;
 
   useEffect(() => {
     if (!loading) {
       if (!user) router.replace('/login');
-      else if (!allowed) router.replace('/403');
+      else if (!allowed && !featureOff) router.replace('/403');
     }
-  }, [user, loading, allowed, router]);
+  }, [user, loading, allowed, featureOff, router]);
 
   if (loading) {
     return (
@@ -56,6 +59,7 @@ export default function RoleGuard({ allowedRoles, permission, platformPermission
     );
   }
 
+  if (featureOff && feature) return <FeatureLockedDialog feature={feature} onClose={() => router.replace('/dashboard')} />;
   if (!allowed) return null;
 
   return <>{children}</>;

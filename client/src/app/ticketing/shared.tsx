@@ -569,6 +569,13 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     if (me) setAssigneeId(me.id);
   }, [role, assigneeId, user?.email, assignees]);
 
+  // Org admins cannot raise an unassigned ticket: default to Banihal Support when the
+  // platform allows it, otherwise to the first person they may pick.
+  useEffect(() => {
+    if (!isOrgAdmin || assigneeId || !assignees?.length) return;
+    setAssigneeId((assignees.find((a) => a.id === ESCALATE_ADMINS_ID) ?? assignees[0]!).id);
+  }, [isOrgAdmin, assigneeId, assignees]);
+
   // Local previews for the images picked but not yet uploaded.
   const previews = useMemo(() => images.map((f) => URL.createObjectURL(f)), [images]);
   useEffect(() => () => { previews.forEach((u) => URL.revokeObjectURL(u)); }, [previews]);
@@ -594,7 +601,8 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const selectedCustomer = (Array.isArray(customers) ? customers : []).find((c) => c.id === customerId) ?? null;
   const emailAutoFilled = !!selectedCustomer?.email && clientEmail.trim() === selectedCustomer.email;
   const emailValid = clientEmail.trim() === '' || EMAIL_RE.test(clientEmail.trim());
-  const isValid = title.trim().length >= 1 && description.trim().length >= 1 && projectId !== '' && (!botMode || !!botId) && botFieldsValid && emailValid;
+  const isValid = title.trim().length >= 1 && description.trim().length >= 1 && projectId !== '' && (!botMode || !!botId) && botFieldsValid && emailValid
+    && (!isOrgAdmin || botMode || assigneeId !== '');
   // Bot tickets are created by botsApi.createTicket, whose payload carries neither an
   // assignee (the bot IS the assignee) nor a status (the server hardcodes 'todo').
   // Hide both rather than render a control whose value is thrown away.
@@ -749,11 +757,14 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
           <div key={f}>
             <FieldLabel htmlFor="tk-assignee">Assignee</FieldLabel>
             <select id="tk-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input">
-              <option value="">— Unassigned —</option>
+              {!isOrgAdmin && <option value="">— Unassigned —</option>}
               {(assignees ?? []).map((a) => (
                 <option key={a.id} value={a.id}>{a.id === ESCALATE_ADMINS_ID ? `⤴ ${a.name}` : staffLabel(a, role)}</option>
               ))}
             </select>
+            {isOrgAdmin && assignees?.length === 0 && (
+              <p className="text-[11px] text-red-600 mt-1">No assignee is available for your organization. Contact Banihal Support.</p>
+            )}
           </div>
         );
       case 'client':
@@ -870,9 +881,12 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
       {isOrgAdmin && (
         <div className="rounded-xl bg-slate-50 ring-1 ring-slate-200/70 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <FieldLabel>Assign to</FieldLabel>
-            <Segmented value={assigneeMode} onChange={setAssigneeMode} size="sm" layoutId="nt-assignee-mode"
-              options={[{ value: 'person', label: 'Person' }, { value: 'bot', label: 'Bot' }]} />
+            <FieldLabel>Assign to a Slack bot</FieldLabel>
+            <button type="button" role="switch" aria-checked={botMode} aria-label="Assign to a Slack bot"
+              onClick={() => setAssigneeMode(botMode ? 'person' : 'bot')}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 ${botMode ? 'bg-brand' : 'bg-slate-200'}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${botMode ? 'translate-x-6' : 'translate-x-1'}`} />
+            </button>
           </div>
           {botMode && (
             <>

@@ -514,7 +514,7 @@ function MemberDashboard() {
                 </div>
               ) : sessions.length === 0 ? (
                 <div className="card p-8 text-center text-sm text-slate-500">
-                  No saved conversations yet. Start one with the <Link href="/chat" className="text-brand font-semibold">Assistant</Link>.
+                  No saved conversations yet. Start one with the <Link href="/chat" className="text-brand font-semibold">AI Chat</Link>.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
