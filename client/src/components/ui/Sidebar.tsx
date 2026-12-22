@@ -38,7 +38,7 @@ const roleConfig: Record<string, { label: string; badge: string; avatar: string 
   ADMINISTRATOR: { label: 'Administrator', badge: 'text-rose-700 bg-rose-50',      avatar: 'from-rose-500 to-rose-700' },
 };
 
-function NavItem({ href, label, icon, active, onClick }: { href: string; label: string; icon: string; active: boolean; onClick?: () => void }) {
+function NavItem({ href, label, icon, active, onClick, locked }: { href: string; label: string; icon: string; active: boolean; onClick?: () => void; locked?: boolean }) {
   return (
     <Link
       href={href}
@@ -56,6 +56,11 @@ function NavItem({ href, label, icon, active, onClick }: { href: string; label: 
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d={icon} />
       </svg>
       <span>{label}</span>
+      {locked && (
+        <svg className="w-3.5 h-3.5 ml-auto text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-label="Not enabled for your organization">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+        </svg>
+      )}
     </Link>
   );
 }
@@ -81,7 +86,7 @@ export default function Sidebar() {
   // API behind them, so an Intern is not shown four links that all 403.
   const isOrgAdmin = user?.role === 'ORG_ADMIN';
   const isStaff = user?.role === 'ADMINISTRATOR';
-  const showServices = (isOrgAdmin && hasFeature('services')) || (isStaff && can('services.view'));
+  const showServices = isOrgAdmin || (isStaff && can('services.view'));
   const showUsers = isOrgAdmin || (isStaff && (can('users.manage') || can('platform_audit.view')));
   const platform = {
     controlPlane: can('nav.control_plane'),
@@ -134,20 +139,23 @@ export default function Sidebar() {
         <SectionDivider label="Workspace" />
         <NavItem href="/dashboard" label="Dashboard" icon={icons.dashboard} active={path === '/dashboard'} onClick={onNavigate} />
         <NavItem href="/ticketing" label="Ticketing" icon={icons.ticketing} active={path === '/ticketing'} onClick={onNavigate} />
-        {((!isStaff && hasFeature('chat')) || (isStaff && can('nav.chat'))) && (
-          <NavItem href="/chat" label="Assistant" icon={icons.chat} active={path === '/chat'} onClick={onNavigate} />
+        {/* Features the platform has switched off for an organization stay listed, locked:
+            the page itself explains how to get access (see RoleGuard). */}
+        {(!isStaff || can('nav.chat')) && (
+          <NavItem href="/chat" label="AI Chat" icon={icons.chat} active={path === '/chat'} onClick={onNavigate} locked={!isStaff && !hasFeature('chat')} />
         )}
-        {((!isStaff && hasFeature('credentials')) || (isStaff && can('credentials.view'))) && (
-          <NavItem href="/credentials" label="Credentials" icon={icons.key} active={path === '/credentials'} onClick={onNavigate} />
+        {(!isStaff || can('credentials.view')) && (
+          <NavItem href="/credentials" label="Credentials" icon={icons.key} active={path === '/credentials'} onClick={onNavigate} locked={!isStaff && !hasFeature('credentials')} />
         )}
-        {showServices && <NavItem href="/services" label="Services" icon={icons.services} active={path === '/services'} onClick={onNavigate} />}
-        {((isOrgAdmin && hasFeature('squid')) || (isStaff && can('squid.view'))) && (
+        {showServices && <NavItem href="/services" label="Services" icon={icons.services} active={path === '/services'} onClick={onNavigate} locked={isOrgAdmin && !hasFeature('services')} />}
+        {(isOrgAdmin || (isStaff && can('squid.view'))) && (
           <NavItem
             href="/squid"
             label="Proxy connections"
             icon={icons.squid}
             active={path === '/squid' || (path.startsWith('/squid/') && path.split('/').length < 3)}
             onClick={onNavigate}
+            locked={isOrgAdmin && !hasFeature('squid')}
           />
         )}
         {showUsers && <NavItem href="/users" label="Users" icon={icons.users} active={path === '/users'} onClick={onNavigate} />}
@@ -226,7 +234,7 @@ export default function Sidebar() {
     { href: '/ticketing', label: 'Tickets', icon: icons.ticketing, active: path.startsWith('/ticketing') },
     { href: '/dashboard', label: 'Dashboard', icon: icons.dashboard, active: path === '/dashboard' || path.startsWith('/dashboard/') },
     showChatTab
-      ? { href: '/chat', label: 'Assistant', icon: icons.chat, active: path.startsWith('/chat') }
+      ? { href: '/chat', label: 'AI Chat', icon: icons.chat, active: path.startsWith('/chat') }
       : { href: '/profile', label: 'Profile', icon: icons.profile, active: path.startsWith('/profile') },
   ];
 

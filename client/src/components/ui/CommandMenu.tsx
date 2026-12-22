@@ -50,7 +50,7 @@ export default function CommandMenu() {
     return [
       { id: 'nav-dashboard', group: 'Navigation', label: 'Go to Dashboard',     shortcut: 'G D', icon: ICON.dashboard, action: () => router.push('/dashboard') },
       { id: 'nav-ticketing', group: 'Navigation', label: 'Open Ticketing',      shortcut: 'G T', icon: ICON.ticket,    action: () => router.push('/ticketing'),            visible: () => !isStaff || can('tickets.view') },
-      { id: 'nav-chat',      group: 'Navigation', label: 'Chat Assistant',      shortcut: 'G C', icon: ICON.chat,      action: () => router.push('/chat'),                 visible: () => (!isStaff && hasFeature('chat')) || (isStaff && can('nav.chat')) },
+      { id: 'nav-chat',      group: 'Navigation', label: 'AI Chat',      shortcut: 'G C', icon: ICON.chat,      action: () => router.push('/chat'),                 visible: () => (!isStaff && hasFeature('chat')) || (isStaff && can('nav.chat')) },
       { id: 'nav-services',  group: 'Navigation', label: 'Services',            shortcut: 'G V', icon: ICON.services,  action: () => router.push('/services'),            visible: () => showServices },
       { id: 'nav-squid',     group: 'Navigation', label: 'Squid Proxy',        shortcut: 'G P', icon: ICON.services, action: () => router.push('/squid'),              visible: () => (isOrgAdmin && hasFeature('squid')) || (isStaff && can('squid.view')) },
       { id: 'nav-users',     group: 'Navigation', label: 'Users',               shortcut: 'G U', icon: ICON.users,     action: () => router.push('/users'),               visible: () => showUsers },
