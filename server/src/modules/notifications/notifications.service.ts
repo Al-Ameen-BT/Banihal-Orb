@@ -83,6 +83,11 @@ function pushInBackground(entry: NotificationEntry): void {
       tag: `${entry.kind}-${entry.entityId ?? entry.userId}`,
       data: { kind: entry.kind, ...(entry.entityId ? { entityId: entry.entityId } : {}) },
     },
+  }).then((r) => {
+    // Failed sends came back as outcomes, not exceptions, so they were never logged.
+    for (const o of r.outcomes) {
+      if (o.status === 'error') console.error(`⚠️  Push to ${new URL(o.endpoint).host} failed (${o.statusCode ?? 'no status'}): ${o.message}`);
+    }
   }).catch((err) => console.error('⚠️  Notification push failed:', err instanceof Error ? err.message : err));
 }
 
