@@ -38,8 +38,9 @@ install -m 0644 "$ROOT"/deploy/podman/*.pod       "$UNIT_DIR"/
 install -m 0644 "$ROOT"/deploy/podman/*.container "$UNIT_DIR"/
 
 echo "📦 Installing container nginx config to $CONF_DIR/nginx"
-mkdir -p "$CONF_DIR/nginx"
-install -m 0644 "$ROOT/deploy/nginx/b2b-site.container.conf" "$CONF_DIR/nginx/b2b-site.conf"
+mkdir -p "$CONF_DIR/nginx/conf.d"         # bind-mounted as nginx's conf.d (a directory, so reloads see changes)
+install -m 0644 "$ROOT/deploy/nginx/b2b-site.container.conf" "$CONF_DIR/nginx/conf.d/default.conf"
+rm -f "$CONF_DIR/nginx/b2b-site.conf"     # the old single-file mount; a running old container keeps its copy
 mkdir -p "$CONF_DIR/nginx/maintenance"   # must exist: b2b-nginx bind-mounts it
 install -m 0644 "$ROOT/deploy/nginx/maintenance.html" "$CONF_DIR/nginx/maintenance/maintenance.html"
 

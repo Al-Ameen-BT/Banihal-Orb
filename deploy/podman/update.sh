@@ -2,7 +2,8 @@
 # ============================================================================
 # update.sh — zero-data-loss production update for BanihalOrb Podman Quadlets.
 #
-#   sudo ./deploy/podman/update.sh [--pull] [--skip-backup]
+#   sudo ./deploy/podman/update.sh [--pull] [--skip-backup] [--tag <sha>]
+#   (--tag names the image build; CI passes the commit sha. Default: git HEAD.)
 #
 # Workflow:
 #   1. Pre-flight checks (root, podman, running postgres/redis) + tag rollback images
@@ -11,12 +12,15 @@
 #        - Podman volume `b2b-uploads` archive
 #        - `/etc/b2b/*.env`, `/etc/b2b/nginx/`, and `/etc/containers/systemd/b2b-*`
 #   3. Optional `git pull --ff-only` (with `--pull`)
-#   4. Update Quadlet units + nginx config (`install.sh` + `systemctl daemon-reload`)
+#   4. Test the new nginx config in a throwaway container (stop here if invalid), then
+#      update Quadlet units + nginx config (`install.sh` + `systemctl daemon-reload`)
 #   5. Build new `b2b-api` / `b2b-web` images & apply idempotent DB migrations (`build.sh`)
 #   6. Rotate JWT_ACCESS_SECRET, IMPERSONATION_SECRET and the VAPID key pair in /etc/b2b/server.env
 #        (old values are in the phase-2 backup). Users stay signed in: refresh tokens are DB rows.
-#   7. Open a maintenance window (users see the maintenance page; see maintenance.sh), then
-#      restart app & nginx Quadlets (`b2b-api`, `b2b-web`, `b2b-nginx`) without touching Postgres/Redis
+#   7. Open a maintenance window (users see the maintenance page; see maintenance.sh).
+#      nginx is RELOADED in place (no restart, no dropped connections); only when its
+#      Quadlet unit changed is the b2b-nginx POD restarted. Then restart `b2b-api` and
+#      `b2b-web` without touching Postgres/Redis. nginx never depends on the app being up.
 #   8. Verify container healthchecks and live application endpoints (/health, /login, /manifest.webmanifest),
 #      through the maintenance bypass, drop push subscriptions made with the old VAPID key
 #      (browsers resubscribe on next visit), then close the window. A failed update leaves it open.
@@ -30,19 +34,22 @@ fi
 
 DO_PULL=0
 SKIP_BACKUP=0
-for arg in "$@"; do
-    case "$arg" in
+TAG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
         --pull)        DO_PULL=1 ;;
         --skip-backup) SKIP_BACKUP=1 ;;
+        --tag)         shift; TAG="${1:-}"; [ -n "$TAG" ] || { echo "❌ --tag needs a value"; exit 1; } ;;
         -h|--help)
-            sed -n '2,23p' "${BASH_SOURCE[0]}"
+            sed -n '2,27p' "${BASH_SOURCE[0]}"
             exit 0
             ;;
         *)
-            echo "❌ Unknown option: $arg"
+            echo "❌ Unknown option: $1"
             exit 1
             ;;
     esac
+    shift
 done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -95,12 +102,30 @@ else
 fi
 
 # ── 4. Update Quadlet units & nginx config ───────────────────────────────────
-log "📦 Phase 4/7 — updating Quadlet units and nginx config"
+log "📦 Phase 4/7 — testing the new nginx config, then updating Quadlet units and nginx config"
+# Test BEFORE install.sh overwrites the live config. Same image as the unit, no network
+# (upstreams resolve per request), labels off so the live mounts keep their SELinux labels.
+NGINX_IMAGE="$(sed -n 's/^Image=//p' "$ROOT/deploy/podman/b2b-nginx.container" | head -n 1)"
+MAINT_MOUNT=()
+[ -d /etc/b2b/nginx/maintenance ] && MAINT_MOUNT=(-v /etc/b2b/nginx/maintenance:/etc/nginx/maintenance:ro)
+if ! NGINX_TEST="$(podman run --rm --network none --security-opt label=disable --entrypoint nginx \
+        -v "$ROOT/deploy/nginx/b2b-site.container.conf:/etc/nginx/conf.d/default.conf:ro" \
+        -v /etc/nginx/ssl:/etc/nginx/ssl:ro "${MAINT_MOUNT[@]}" \
+        "$NGINX_IMAGE" -t 2>&1)"; then
+    echo "$NGINX_TEST" >&2
+    fail "The new nginx config is invalid; nothing was changed"
+fi
+pass "New nginx config passes nginx -t ($NGINX_IMAGE)"
+
+nginx_unit_sum() { cat /etc/containers/systemd/b2b-nginx.container /etc/containers/systemd/b2b-nginx.pod 2>/dev/null | sha256sum; }
+NGINX_UNIT_BEFORE="$(nginx_unit_sum)"
 "$ROOT/deploy/podman/install.sh"
+NGINX_UNIT_CHANGED=0
+[ "$(nginx_unit_sum)" = "$NGINX_UNIT_BEFORE" ] || NGINX_UNIT_CHANGED=1
 
 # ── 5. Build images & run idempotent DB provisioning ─────────────────────────
 log "🏗️  Phase 5/7 — building images and applying idempotent DB migrations"
-"$ROOT/deploy/podman/build.sh"
+"$ROOT/deploy/podman/build.sh" ${TAG:+"$TAG"}
 
 # ── 6. Rotate session-signing and Web Push keys ──────────────────────────────
 log "🔑 Phase 6/7 — rotating JWT, impersonation and VAPID keys"
@@ -134,7 +159,7 @@ if "$MAINT" status >/dev/null; then
     pass "Maintenance window already open; it stays open after the update"
 else
     MAINT_OPENED=1
-    "$MAINT" on >/dev/null
+    "$MAINT" on --until '+10 minutes' >/dev/null
     pass "Maintenance window opened"
     trap 'echo "🚧 Maintenance mode is still ON. Fix or roll back, then: sudo $MAINT off" >&2' EXIT
 fi
@@ -148,18 +173,25 @@ restart_unit() {
     fi
 }
 
+# nginx FIRST, so the maintenance page is live while the app restarts.
+if [ "$NGINX_UNIT_CHANGED" -eq 1 ] || [ "$(podman inspect -f '{{.State.Running}}' b2b-nginx 2>/dev/null)" != true ]; then
+    # Restart the POD, never the container alone: b2b-nginx is the pod's only container,
+    # so stopping it stops the pod and the container's start fails on its dependency.
+    restart_unit b2b-nginx-pod
+    pass "nginx unit changed or nginx was down: b2b-nginx-pod restarted"
+else
+    # In place: a failed reload keeps the old workers serving, so this cannot take nginx down.
+    NGINX_TEST="$(podman exec b2b-nginx nginx -t 2>&1)" || { echo "$NGINX_TEST" >&2; fail "nginx rejected its config; nothing reloaded"; }
+    podman exec b2b-nginx nginx -s reload 2>/dev/null || fail "nginx reload failed"
+    pass "nginx reloaded in place (no restart)"
+fi
+
 systemctl start b2b-uploads-volume b2b-app-pod || {
     journalctl -u b2b-uploads-volume -u b2b-app-pod -n 30 --no-pager >&2 || true
     fail "Failed to start b2b-uploads-volume / b2b-app-pod"
 }
 restart_unit b2b-api
 restart_unit b2b-web
-
-systemctl start b2b-nginx-pod || {
-    journalctl -u b2b-nginx-pod -n 30 --no-pager >&2 || true
-    fail "Failed to start b2b-nginx-pod"
-}
-restart_unit b2b-nginx
 
 # Wait for container healthchecks
 wait_healthy() {
@@ -176,9 +208,11 @@ wait_healthy() {
     fail "$name did not become healthy within ${max_wait}s (last status: $status). Check: sudo journalctl -u $name -n 50 --no-pager"
 }
 
+wait_healthy b2b-nginx 30
 wait_healthy b2b-api   60
 wait_healthy b2b-web   60
-wait_healthy b2b-nginx 30
+podman inspect b2b-nginx --format '{{range .Mounts}}{{.Destination}} {{end}}' | grep -qw /etc/nginx/maintenance \
+    || fail "b2b-nginx has no /etc/nginx/maintenance mount, so the maintenance page cannot show. Check $ROOT/deploy/podman/b2b-nginx.container was installed (install.sh)"
 
 # ── Verify live application links ────────────────────────────────────────────
 log "🌐 Verifying live application endpoints via nginx (https://localhost)"

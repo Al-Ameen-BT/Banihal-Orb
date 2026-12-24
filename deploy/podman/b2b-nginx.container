@@ -15,7 +15,9 @@ Pod=b2b-nginx.pod
 #
 # The cert must carry this host's IP in subjectAltName; regenerate it whenever the
 # server's address changes or browsers reject it outright.
-Volume=/etc/b2b/nginx/b2b-site.conf:/etc/nginx/conf.d/default.conf:ro,Z
+# A directory, not the file: install.sh replaces the file and only a directory
+# mount lets `nginx -s reload` pick it up without restarting the container.
+Volume=/etc/b2b/nginx/conf.d:/etc/nginx/conf.d:ro,Z
 Volume=/etc/nginx/ssl:/etc/nginx/ssl:ro,Z
 # Maintenance page + the on/off switch written by deploy/podman/maintenance.sh.
 Volume=/etc/b2b/nginx/maintenance:/etc/nginx/maintenance:ro,Z

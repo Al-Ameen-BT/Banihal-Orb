@@ -1,6 +1,26 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false, // no `X-Powered-By: Next.js`
+
+  // Security headers on every page, static file and public asset, set here rather
+  // than in nginx so they hold behind either nginx (container or bare metal) and
+  // dodge nginx's add_header inheritance (a location with its own add_header drops
+  // the server-level ones). The API sets its own set via helmet.
+  // frame-ancestors 'none' in the CSP (middleware.ts) covers modern browsers;
+  // X-Frame-Options covers the rest.
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        // The app uses only the clipboard (copy buttons), which this leaves alone.
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+      ],
+    }];
+  },
   env: {
     NEXT_PUBLIC_PRODUCT_VERSION: require('./package.json').version,
   },
