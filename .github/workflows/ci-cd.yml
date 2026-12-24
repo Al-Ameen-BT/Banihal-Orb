@@ -205,14 +205,12 @@ jobs:
           echo "previous=$prev" >> "$GITHUB_OUTPUT"
           echo "Rollback target: ${prev:-<none, first deploy>}"
 
-      - name: Build images
-        run: ./deploy/podman/build.sh "${GITHUB_SHA::7}"
-
-      # b2b-nginx is included so it re-resolves the b2b-api / b2b-web upstreams
-      # after the app pod is recreated; a stale cached IP here was a ticketing
-      # outage cause.
-      - name: Restart services
-        run: sudo systemctl restart b2b-api b2b-web b2b-nginx
+      # One script for every deploy, by hand or from CI: backup, units + nginx config
+      # (tested before install), images, migrations, JWT/VAPID rotation, and the app
+      # restarts inside a maintenance window. nginx is reloaded in place, not restarted.
+      - name: Update
+        id: update
+        run: sudo ./deploy/podman/update.sh --tag "${GITHUB_SHA::7}"
 
       # The real gate. `systemctl restart` returning 0 only means the container
       # started, not that the app inside it works — a bad DATABASE_URL exits
@@ -229,11 +227,18 @@ jobs:
           echo "❌ Unhealthy after 300s"; exit 1
 
       - name: Roll back on failure
-        if: failure() && steps.health.outcome == 'failure' && steps.current.outputs.previous != ''
+        if: failure() && (steps.update.outcome == 'failure' || steps.health.outcome == 'failure') && steps.current.outputs.previous != ''
         run: |
           prev='${{ steps.current.outputs.previous }}'
           echo "↩️  Rolling back both images to $prev"
           podman tag "localhost/b2b-api:$prev" localhost/b2b-api:latest
           podman tag "localhost/b2b-web:$prev" localhost/b2b-web:latest
-          sudo systemctl restart b2b-api b2b-web b2b-nginx
+          sudo systemctl restart b2b-api b2b-web
+          # nginx is left alone; a failed update.sh leaves its maintenance window open.
+          for i in $(seq 1 30); do
+            if curl -fsSk -H "X-Maintenance-Bypass: $(sudo ./deploy/podman/maintenance.sh token 2>/dev/null)" https://localhost/health >/dev/null 2>&1; then
+              sudo ./deploy/podman/maintenance.sh off || true; break
+            fi
+            sleep 5
+          done
           echo "⚠️  Rolled back. The bad images are still tagged :${GITHUB_SHA::7} for inspection."

@@ -12,9 +12,10 @@ const PUBLIC_FILES = ['/sw.js', '/manifest.webmanifest', '/manifest.json'];
 // load. Next reads the nonce from the REQUEST's CSP header and stamps it on its
 // scripts, which is why the policy is set on the request as well as the response.
 //
-// Rollout flag: CSP_MODE=report-only (default) sends Content-Security-Policy-
-// Report-Only — violations show in the browser console but nothing is blocked.
-// Set CSP_MODE=enforce once a week of normal use shows none.
+// Enforced by default: UAT ran report-only with 0 violations on every page.
+// CSP_MODE=report-only is the escape hatch (logs violations, blocks nothing) if a
+// new page trips it. BUILD-TIME: Next inlines this middleware's env when building,
+// so it must be set for `npm run build` (the image build), not at runtime.
 function contentSecurityPolicy(nonce: string): string {
   const dev = process.env.NODE_ENV !== 'production';
   return [
@@ -40,7 +41,7 @@ function withCsp(req: NextRequest): NextResponse {
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('Content-Security-Policy', policy);
   const res = NextResponse.next({ request: { headers: requestHeaders } });
-  const header = process.env.CSP_MODE === 'enforce' ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
+  const header = process.env.CSP_MODE === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
   res.headers.set(header, policy);
   return res;
 }

@@ -137,10 +137,22 @@ if [ -f "$BACKUP_DIR/b2b-uploads.tar.gz" ]; then
 fi
 
 # 2e. Essential config files check
-for cfg in server.env client.env postgres.env nginx/b2b-site.conf; do
+for cfg in server.env client.env postgres.env; do
     [ -s "$BACKUP_DIR/config/etc-b2b/$cfg" ] || fail "Missing essential config in backup: etc-b2b/$cfg"
 done
+# conf.d/default.conf since the directory mount; b2b-site.conf on hosts not yet updated.
+[ -s "$BACKUP_DIR/config/etc-b2b/nginx/conf.d/default.conf" ] || [ -s "$BACKUP_DIR/config/etc-b2b/nginx/b2b-site.conf" ] \
+    || fail "Missing essential config in backup: etc-b2b/nginx config"
 pass "All essential /etc/b2b config files present in backup"
 
 echo ""
 echo "✅ Backup verified healthy and stored at: $BACKUP_DIR"
+
+# Retention: CI deploys run update.sh (and so this) on every push. Prune only
+# after the new backup verified, and only timestamped backup directories.
+if [ -z "$VERIFY_ONLY_DIR" ]; then
+    KEEP="${BACKUP_KEEP:-14}"
+    ls -1d "$BACKUP_ROOT"/[0-9]*-[0-9]*/ 2>/dev/null | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+        rm -rf -- "$old" && echo "   🧹 pruned old backup ${old%/}"
+    done
+fi

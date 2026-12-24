@@ -115,7 +115,8 @@ sudo ./deploy/podman/install.sh
 ```
 
 Idempotent. It copies the Quadlet units to `/etc/containers/systemd`, installs
-the container nginx config to `/etc/b2b/nginx/b2b-site.conf`, installs and
+the container nginx config to `/etc/b2b/nginx/conf.d/default.conf` (the directory is
+mounted, so `nginx -s reload` sees changes), installs and
 enables the boot-time network IPAM-repair units
 ([`b2b-ipam-repair.service`](#files) + [`b2b-clean-shutdown-marker.service`](#files)),
 and runs `systemctl daemon-reload`.
@@ -291,22 +292,25 @@ podman logs b2b-api | grep -i 'rate' | tail
 ### Upgrade
 
 ```bash
-git pull                                    # back up FIRST
-sudo ./deploy/podman/build.sh               # re-provisions and re-verifies too
-sudo systemctl restart b2b-api b2b-web
-curl -fsSk https://localhost/health
+sudo ./deploy/podman/update.sh --pull
 ```
 
-`build.sh` regenerates no secret and prompts for nothing on a re-run, so this is
-the routine path as well as the first-run one.
+This is the one update path, and CI runs it on every push to `main`
+(`--tag <sha>`). It backs up (keeping the newest `BACKUP_KEEP`, default 14), tests
+the new nginx config before installing anything, rebuilds, rotates the JWT and
+VAPID keys, and restarts the app inside a maintenance window.
 
-`sudo ./deploy/podman/update.sh --pull` is the full version: it backs up, rotates
-the JWT and VAPID keys, and wraps the restarts in a maintenance window.
+nginx is not restarted: its config is reloaded in place, so connections are never
+dropped. Only when `b2b-nginx.container` or `b2b-nginx.pod` changed is the
+`b2b-nginx-pod` restarted (about two seconds). Never `systemctl restart b2b-nginx`
+on its own: it is the pod's only container, so the pod stops with it and the start
+fails on its dependency.
 
 ### Maintenance window
 
 ```bash
 sudo ./deploy/podman/maintenance.sh on       # users get the maintenance page (503 + Retry-After)
+sudo ./deploy/podman/maintenance.sh on --until 23:30   # same, and the page shows when you'll be back
 sudo ./deploy/podman/maintenance.sh token    # bypass: header X-Maintenance-Bypass or cookie b2b_maint_bypass
 sudo ./deploy/podman/maintenance.sh off
 ```
@@ -365,11 +369,12 @@ journalctl -u b2b-api -n 50 --no-pager
 /usr/lib/systemd/system-generators/podman-system-generator --dryrun   # what Quadlet produced
 ```
 
-**`host not found in upstream "b2b-app"`.** nginx resolves upstreams once at
-startup and caches the address. Recreate the app pod and nginx keeps the old one:
+**`host not found in upstream "b2b-app"`.** Only from configs older than the
+per-request resolver (`resolver 10.89.10.1` in the nginx config); those resolved
+upstreams once at startup. Install the current config and restart the pod:
 
 ```bash
-sudo systemctl restart b2b-nginx
+sudo systemctl restart b2b-nginx-pod   # the pod: nginx is its only container
 ```
 
 **Rate limits behave as if every user is one client.** `TRUST_PROXY` does not

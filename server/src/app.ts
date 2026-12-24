@@ -74,6 +74,10 @@ app.use(cookieParser());
 // JSON re-serialization would not be stable between signer and verifier.
 app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { (req as unknown as { rawBody?: Buffer }).rawBody = buf; } }));
 
+// API responses carry account data and tokens: never kept by the browser or any proxy
+// (shared PCs, back button). A route that wants caching sets its own header after this.
+app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+
 // ─── Public routes (no auth required) ───────────────────────────────────────
 app.get('/api/version', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
