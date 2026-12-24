@@ -1,20 +1,21 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import Providers from './providers';
 import CookieBanner from '@/components/CookieBanner';
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+// Self-hosted (OFL, see src/fonts) so the container build needs no network.
+const jakarta = localFont({
+  src: '../fonts/PlusJakartaSans-latin-var.woff2',
+  weight: '400 800',
   variable: '--font-jakarta',
   display: 'swap',
 });
 
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+const mono = localFont({
+  src: '../fonts/JetBrainsMono-latin-var.woff2',
+  weight: '400 600',
   variable: '--font-mono',
   display: 'swap',
 });
