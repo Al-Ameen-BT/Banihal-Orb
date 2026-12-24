@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Check version metadata and release tag
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: server/package-lock.json
 
@@ -75,7 +75,7 @@ jobs:
       # and let the DB-dependent failures turn the pipeline permanently red —
       # a red pipeline nobody trusts is worse than a narrow green one.
       - name: Unit tests
-        run: npx vitest run tests/push.test.ts tests/response-sla.test.ts tests/ticket-mail.test.ts tests/sla-delete.test.ts tests/assignee-settings.test.ts tests/labels.test.ts tests/ticket-status-notifications.test.ts tests/cache.test.ts tests/dashboard-aggregate.test.ts tests/agent-signing.test.ts tests/uploads.test.ts tests/permissions.test.ts tests/security-headers.test.ts tests/machine-protocol-v2.test.ts tests/machineAuth.test.ts tests/squid-agent-hmac.test.ts tests/squid-automation.test.ts tests/squid-control-routes.test.ts tests/squid-dispatch-safety.test.ts tests/squid-human-surface.test.ts tests/squid-acl-engine.test.ts
+        run: npx vitest run tests/push.test.ts tests/response-sla.test.ts tests/ticket-mail.test.ts tests/sla-delete.test.ts tests/assignee-settings.test.ts tests/labels.test.ts tests/ticket-status-notifications.test.ts tests/cache.test.ts tests/dashboard-aggregate.test.ts tests/agent-signing.test.ts tests/uploads.test.ts tests/permissions.test.ts tests/security-headers.test.ts tests/machine-protocol-v2.test.ts tests/machineAuth.test.ts tests/squid-agent-hmac.test.ts tests/squid-automation.test.ts tests/squid-control-routes.test.ts tests/squid-dispatch-safety.test.ts tests/squid-human-surface.test.ts tests/squid-acl-engine.test.ts tests/login-throttle.test.ts tests/project-ownership.test.ts tests/external-auth-claims.test.ts tests/email-verification.test.ts tests/org-approval.test.ts tests/rotate-encryption-key.test.ts tests/project-owners-backfill.test.ts
         # config/env.ts validates the whole environment at IMPORT and calls
         # process.exit(1) when it fails. `.env` is gitignored, so on a runner every
         # test file that transitively imports it dies before a single assertion
@@ -110,7 +110,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: client/package-lock.json
 
@@ -119,6 +119,9 @@ jobs:
 
       - name: TypeScript check
         run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit
 
       - name: Build
         run: npm run build

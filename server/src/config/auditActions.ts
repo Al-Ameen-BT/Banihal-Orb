@@ -49,6 +49,8 @@ export const AUDIT_ACTIONS = [
   { key: 'LOGOUT',                                                                      defaultScope: true,  sadminFeed: true  },
   { key: 'LOGIN_TRUSTED_DEVICE',                                                        defaultScope: true,  sadminFeed: true  },
   { key: 'LOGIN_BLOCKED_ACTIVE_SESSION',                                                defaultScope: true,  sadminFeed: true  },
+  { key: 'LOGIN_FAILED',                                                                defaultScope: true,  sadminFeed: true  },
+  { key: 'MFA_FAILED',                                                                  defaultScope: true,  sadminFeed: true  },
   { key: 'MFA_CHALLENGE_SENT',                                                          defaultScope: false, sadminFeed: false },
   { key: 'EMAIL_VERIFIED',                                                              defaultScope: true,  sadminFeed: false },
   { key: 'PASSWORD_RESET',                                                              defaultScope: true,  sadminFeed: false },

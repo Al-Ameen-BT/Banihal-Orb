@@ -300,6 +300,27 @@ curl -fsSk https://localhost/health
 `build.sh` regenerates no secret and prompts for nothing on a re-run, so this is
 the routine path as well as the first-run one.
 
+`sudo ./deploy/podman/update.sh --pull` is the full version: it backs up, rotates
+the JWT and VAPID keys, and wraps the restarts in a maintenance window.
+
+### Maintenance window
+
+```bash
+sudo ./deploy/podman/maintenance.sh on       # users get the maintenance page (503 + Retry-After)
+sudo ./deploy/podman/maintenance.sh token    # bypass: header X-Maintenance-Bypass or cookie b2b_maint_bypass
+sudo ./deploy/podman/maintenance.sh off
+```
+
+For a planned window:
+1. Post a Platform Announcement with an expiry from the admin dashboard a day ahead.
+2. Open the window, or schedule the update:
+   `sudo systemd-run --unit=b2b-update --on-calendar='YYYY-MM-DD 22:00' "$PWD/deploy/podman/update.sh"`.
+
+How the window behaves:
+- `update.sh` opens and closes a window around its own restarts. A window you opened yourself stays open until you run `off`, and a failed update leaves the window open.
+- With no window open, nginx still serves the same page whenever the app is down (502/504).
+- API callers get `{"code":"MAINTENANCE"}` as JSON, and the web client sends them to `/server-error`, which shows the maintenance page while a window is open.
+
 ### Roll back
 
 The main thing containers buy over an in-place deploy. Every build is tagged with

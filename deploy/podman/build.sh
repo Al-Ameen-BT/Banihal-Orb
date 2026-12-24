@@ -136,7 +136,7 @@ cd "$ROOT"
 # Container-only hosts need no host Node installation; do not relabel the checkout.
 podman run --rm --network none --read-only --security-opt label=disable \
     --volume "$ROOT:/repo:ro" --workdir /repo \
-    docker.io/library/node:20-bookworm-slim node scripts/version.mjs check
+    docker.io/library/node:22-bookworm-slim node scripts/version.mjs check
 
 [ -f /etc/containers/systemd/b2b-api.container ] || {
     echo "❌ Quadlet units are not installed. Run this first:"

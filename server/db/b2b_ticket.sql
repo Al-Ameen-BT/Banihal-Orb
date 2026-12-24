@@ -148,7 +148,10 @@ CREATE TABLE IF NOT EXISTS "Projects" (
   "settings"    JSONB,
   "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now(),
   "updatedAt"   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  "deletedAt"   TIMESTAMPTZ
+  "deletedAt"   TIMESTAMPTZ,
+  -- Main-DB Customer.id of the owning org; NULL = shared (platform-managed).
+  -- Index + column for existing DBs: 2026-12-24-projects-owner.sql.
+  "ownerCustomerId" VARCHAR(255)
 );
 
 -- ─── Tickets ────────────────────────────────────────────────────────────────

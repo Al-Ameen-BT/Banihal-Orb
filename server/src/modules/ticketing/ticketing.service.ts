@@ -55,6 +55,29 @@ type UpdateTicketInput = z.infer<typeof UpdateTicketSchema>;
 
 const notFound = (what: string) => Object.assign(new Error(`${what} not found`), { status: 404, code: 'NOT_FOUND' });
 
+// ─── Project ownership ───────────────────────────────────────────────────────
+// The shared client store holds every organization's projects. A caller's
+// "project owner" is the main-DB customerId they act for, or null for platform
+// staff (who manage every project, and alone may change shared null-owner ones).
+export const projectOwnerFor = (user: { role: Role; customerId: string | null | undefined }): string | null =>
+  user.role === 'ADMINISTRATOR' ? null : (user.customerId ?? null);
+
+/** May `owner` file tickets under / see this project? Foreign → 404 (don't confirm it exists). */
+function assertProjectVisible(project: { ownerCustomerId: string | null }, owner: string | null | undefined): void {
+  if (!owner) return;
+  if (project.ownerCustomerId !== null && project.ownerCustomerId !== owner) throw notFound('Project');
+}
+
+/** May `owner` rename/delete this project? Only its own org's — shared ones are platform-managed. */
+function assertProjectManageable(project: { ownerCustomerId: string | null }, owner: string | null): void {
+  if (owner === null) return;
+  assertProjectVisible(project, owner);
+  if (project.ownerCustomerId === null) {
+    // PERMISSION_DENIED (not FORBIDDEN): the client shows a toast instead of navigating to /403.
+    throw Object.assign(new Error('Shared projects can only be changed by the platform team.'), { status: 403, code: 'PERMISSION_DENIED' });
+  }
+}
+
 // ─── Tickets ─────────────────────────────────────────────────────────────────
 export const listTickets = (filters: TicketFilters = {}) => db.listTickets(filters);
 export const getTicket = (id: string) => db.getTicketById(id);
@@ -62,6 +85,8 @@ export const getTicket = (id: string) => db.getTicketById(id);
 export async function createTicket(actorId: string, input: CreateTicketInput, b2bCustomerId?: string | null, creatorRole?: Role): Promise<TicketDTO> {
   const project = await db.getProjectSettings(input.projectId);
   if (!project) throw notFound('Project');
+  // Customer-side callers may only file under their own org's or shared projects.
+  if (creatorRole && creatorRole !== 'ADMINISTRATOR') assertProjectVisible(project, b2bCustomerId);
 
   // Ticket-number format (admin-configurable) + the creating org's code, resolved
   // once and reused across the unique-violation retry loop below.
@@ -177,9 +202,16 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
   return ticket;
 }
 
-export async function updateTicket(actorId: string, id: string, input: UpdateTicketInput): Promise<TicketDTO> {
+/** `projectOwner` (from projectOwnerFor) gates moving the ticket into another project;
+ *  omitted for machine callers whose project choice is platform-configured. */
+export async function updateTicket(actorId: string, id: string, input: UpdateTicketInput, projectOwner?: string | null): Promise<TicketDTO> {
   const current = await db.getTicketCore(id);
   if (!current) throw notFound('Ticket');
+  if (input.projectId !== undefined && projectOwner) {
+    const target = await db.getProjectSettings(input.projectId);
+    if (!target) throw notFound('Project');
+    assertProjectVisible(target, projectOwner);
+  }
 
   // SLA pause accounting on a status transition.
   const patch = input.status !== undefined
@@ -312,10 +344,11 @@ export async function declineTicket(ticketId: string, actorTicketUserId: string,
 }
 
 // ─── Projects ──────────────────────────────────────────────────────────────────
-export const listProjects = () => db.listProjects();
+export const listProjects = (owner?: string | null) => db.listProjects(owner);
 
-export async function createProject(actorId: string, input: z.infer<typeof CreateProjectSchema>): Promise<ProjectDTO> {
+export async function createProject(actorId: string, input: z.infer<typeof CreateProjectSchema>, owner: string | null): Promise<ProjectDTO> {
   const id = await db.createProjectRow({
+    ownerCustomerId: owner,
     name: input.name,
     description: input.description ?? null,
     category: input.category,
@@ -329,9 +362,10 @@ export async function createProject(actorId: string, input: z.infer<typeof Creat
   return (await db.getProjectById(id))!;
 }
 
-export async function updateProject(id: string, input: z.infer<typeof UpdateProjectSchema>): Promise<ProjectDTO> {
+export async function updateProject(id: string, input: z.infer<typeof UpdateProjectSchema>, owner: string | null): Promise<ProjectDTO> {
   const existing = await db.getProjectSettings(id);
   if (!existing) throw notFound('Project');
+  assertProjectManageable(existing, owner);
   await db.updateProjectRow(id, {
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.description !== undefined ? { description: input.description } : {}),
@@ -356,9 +390,10 @@ export async function updateProject(id: string, input: z.infer<typeof UpdateProj
  * endpoint that trusts the client to have asked is not confirmed, it is merely
  * inconvenient to call by hand.
  */
-export async function deleteProject(id: string, confirmName: string): Promise<{ name: string; tickets: number; attachments: number; retained: boolean }> {
+export async function deleteProject(id: string, confirmName: string, owner: string | null): Promise<{ name: string; tickets: number; attachments: number; retained: boolean }> {
   const project = await db.getProjectForDelete(id);
   if (!project) throw notFound('Project');
+  assertProjectManageable(project, owner);
 
   if (confirmName.trim() !== project.name.trim()) {
     throw Object.assign(new Error('The typed name does not match this project.'), {

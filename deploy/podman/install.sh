@@ -40,6 +40,8 @@ install -m 0644 "$ROOT"/deploy/podman/*.container "$UNIT_DIR"/
 echo "📦 Installing container nginx config to $CONF_DIR/nginx"
 mkdir -p "$CONF_DIR/nginx"
 install -m 0644 "$ROOT/deploy/nginx/b2b-site.container.conf" "$CONF_DIR/nginx/b2b-site.conf"
+mkdir -p "$CONF_DIR/nginx/maintenance"   # must exist: b2b-nginx bind-mounts it
+install -m 0644 "$ROOT/deploy/nginx/maintenance.html" "$CONF_DIR/nginx/maintenance/maintenance.html"
 
 # ── Boot-time b2b network IPAM repair (hand-written units, NOT Quadlet) ──────
 # After an unclean shutdown netavark's sqlite IPAM can hold stale leases for the

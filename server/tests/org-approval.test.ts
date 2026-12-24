@@ -31,6 +31,7 @@ vi.mock('../src/modules/mail/mail.service', () => ({
   sendOrgApprovalEmail: (...a: unknown[]) => sendOrgApprovalEmail(...a),
   sendVerificationEmail: vi.fn().mockResolvedValue(true),
   sendPasswordResetEmail: vi.fn(), sendMfaCodeEmail: vi.fn(), sendInviteEmail: vi.fn(),
+  sendWelcomeEmail: vi.fn().mockResolvedValue(true),
 }));
 
 const sendToUser = vi.fn().mockResolvedValue({ total: 0, sent: 0, removed: 0, failed: 0, outcomes: [] });
@@ -40,7 +41,7 @@ vi.mock('../src/lib/webpush', () => ({
 }));
 
 vi.mock('../src/modules/auth/passwordReuse', () => ({
-  assertPasswordNotReused: vi.fn(), passwordFingerprint: () => 'fp',
+  passwordFingerprint: () => 'fp',
 }));
 
 const orgApproval = await import('../src/modules/auth/orgApproval.service');

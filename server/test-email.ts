@@ -23,11 +23,9 @@ async function testConnection() {
       user,
       pass,
     },
-    // Adding standard TLS options for Outlook
-    tls: {
-      ciphers: 'SSLv3',
-      rejectUnauthorized: false
-    }
+    // Same TLS policy as mail.service.ts: verify certificates, no plaintext fallback.
+    requireTLS: port !== 465,
+    tls: { minVersion: 'TLSv1.2' }
   });
 
   try {

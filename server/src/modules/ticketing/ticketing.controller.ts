@@ -252,7 +252,7 @@ export async function updateTicket(req: Request, res: Response, next: NextFuncti
     const patch = input.labels
       ? { ...input, labels: [...(core.labels ?? []).filter(isReservedLabel), ...userLabels(input.labels)] }
       : input;
-    const ticket = await service.updateTicket(me.id, req.params['id']!, patch);
+    const ticket = await service.updateTicket(me.id, req.params['id']!, patch, service.projectOwnerFor(req.user));
     if (input.status !== undefined && input.status !== core.status) {
       emitDecisionWebhookNext(ticket, req.user.customerId);
     }
@@ -261,9 +261,11 @@ export async function updateTicket(req: Request, res: Response, next: NextFuncti
   } catch (err) { next(err); }
 }
 
-export async function listProjects(_req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function listProjects(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.json({ projects: await cached(cacheKey('projects'), TTL.reference, () => service.listProjects()) });
+    // Keyed by owner: each org's list differs (own + shared); invalidate('projects') clears all by prefix.
+    const owner = service.projectOwnerFor(req.user);
+    res.json({ projects: await cached(cacheKey('projects', owner ?? 'all'), TTL.reference, () => service.listProjects(owner)) });
   } catch (err) { next(err); }
 }
 
@@ -271,7 +273,7 @@ export async function createProject(req: Request, res: Response, next: NextFunct
   try {
     const input = CreateProjectSchema.parse(req.body);
     const me = await actor(req);
-    const project = await service.createProject(me.id, input);
+    const project = await service.createProject(me.id, input, service.projectOwnerFor(req.user));
     await invalidate('projects');
     res.status(201).json(project);
   } catch (err) { next(err); }
@@ -280,7 +282,7 @@ export async function createProject(req: Request, res: Response, next: NextFunct
 export async function updateProject(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const input = UpdateProjectSchema.parse(req.body);
-    const project = await service.updateProject(req.params['id']!, input);
+    const project = await service.updateProject(req.params['id']!, input, service.projectOwnerFor(req.user));
     await invalidate('projects');
     res.json(project);
   } catch (err) { next(err); }
@@ -300,7 +302,7 @@ export async function deleteProject(req: Request, res: Response, next: NextFunct
   try {
     const confirm = typeof req.query['confirm'] === 'string' ? req.query['confirm'] : '';
     const id = req.params['id']!;
-    const report = await service.deleteProject(id, confirm);
+    const report = await service.deleteProject(id, confirm, service.projectOwnerFor(req.user));
     // Tickets keep their own Activities history when they are relocated to the
     // retained bucket; this row in the main database is the only record that their
     // original project ever existed. `retained` tells the story on the line below.

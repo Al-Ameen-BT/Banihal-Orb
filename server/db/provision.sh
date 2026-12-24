@@ -83,6 +83,7 @@ echo "🔧 Applying post-schema migrations…"
 apply "$TICKET_DATABASE_URL"    "$DB_DIR/2026-09-09-tickets-resolved-at.sql"
 apply "$TICKET_DATABASE_URL"    "$DB_DIR/2026-09-10-projects-deleted-at.sql"
 apply "$TICKET_DATABASE_URL"    "$DB_DIR/2026-12-10-sla-org-scope.sql"
+apply "$TICKET_DATABASE_URL"    "$DB_DIR/2026-12-24-projects-owner.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-09-16-external-api.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-09-16-approval-channel.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-09-17-squid-proxy.sql"
@@ -118,5 +119,7 @@ PGCONNECT_TIMEOUT=5 apply "$ADMIN_TICKETING_DATABASE_URL" "$DB_DIR/2026-09-10-pr
   || echo "⚠️  deletedAt migration not applied to admin ticket store ($ADMIN_TICKETING_DATABASE_URL)."
 PGCONNECT_TIMEOUT=5 apply "$ADMIN_TICKETING_DATABASE_URL" "$DB_DIR/2026-12-10-sla-org-scope.sql" \
   || echo "⚠️  customerId migration not applied to admin ticket store ($ADMIN_TICKETING_DATABASE_URL)."
+PGCONNECT_TIMEOUT=5 apply "$ADMIN_TICKETING_DATABASE_URL" "$DB_DIR/2026-12-24-projects-owner.sql" \
+  || echo "⚠️  ownerCustomerId migration not applied to admin ticket store ($ADMIN_TICKETING_DATABASE_URL)."
 
 echo "✅ Provisioning complete."

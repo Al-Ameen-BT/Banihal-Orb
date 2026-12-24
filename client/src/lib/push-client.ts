@@ -74,6 +74,27 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return output;
 }
 
+/** Was the existing subscription made with this VAPID key? Byte-for-byte compare. */
+export function sameKey(current: ArrayBuffer | null, wanted: BufferSource): boolean {
+  if (!current) return true; // browser doesn't expose the key — can't tell, so keep the subscription
+  const a = new Uint8Array(current);
+  const b = wanted instanceof ArrayBuffer ? new Uint8Array(wanted) : new Uint8Array(wanted.buffer, wanted.byteOffset, wanted.byteLength);
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/**
+ * The current subscription, or a fresh one. A subscription made under an OLD VAPID
+ * key (the server's key was rotated) can never receive again — the push service
+ * rejects the new signature — so it is dropped and replaced instead of re-posting a
+ * dead endpoint forever.
+ */
+async function currentSubscription(reg: ServiceWorkerRegistration, applicationServerKey: BufferSource): Promise<PushSubscription> {
+  const existing = await reg.pushManager.getSubscription();
+  if (existing && sameKey(existing.options.applicationServerKey, applicationServerKey)) return existing;
+  if (existing) await existing.unsubscribe().catch(() => false);
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }); // userVisibleOnly: required on every subscribe
+}
+
 // ─── IndexedDB (store the VAPID public key for the SW) ────────────────────────
 function idb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -164,11 +185,7 @@ export async function enablePush(): Promise<EnableResult> {
     if (!reg) return { ok: false, reason: 'unsupported' };
 
     const applicationServerKey = urlBase64ToUint8Array(key) as BufferSource;
-    const existing = await reg.pushManager.getSubscription();
-    const sub = existing ?? (await reg.pushManager.subscribe({
-      userVisibleOnly: true,             // required on every subscribe
-      applicationServerKey,
-    }));
+    const sub = await currentSubscription(reg, applicationServerKey);
 
     await idbSet(KEY_APP_SERVER_KEY, key); // let the SW recover it later
     await postSubscription(sub);
@@ -217,8 +234,7 @@ export async function syncSubscription(): Promise<{ ok: boolean; synced: boolean
     if (!reg) return { ok: true, synced: false };
 
     const applicationServerKey = urlBase64ToUint8Array(key) as BufferSource;
-    const sub = (await reg.pushManager.getSubscription())
-      ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }));
+    const sub = await currentSubscription(reg, applicationServerKey);
 
     await idbSet(KEY_APP_SERVER_KEY, key);
     await postSubscription(sub);

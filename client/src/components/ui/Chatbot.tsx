@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ticketingApi } from '@/lib/api';
+import { safeLinkHref } from '@/lib/safeLink';
 import { useTicketProjects } from '@/app/ticketing/shared';
 import type { TicketType, TicketPriority, TicketDTO } from '@/lib/schemas';
 
@@ -144,6 +145,9 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     // something the reader has to copy by hand, so make it clickable.
     const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(p);
     if (link) {
+      // Only http(s) becomes a live link. The reply text is model output that prompt
+      // injection can steer, and `javascript:`/`data:` hrefs would run in our origin.
+      if (!safeLinkHref(link[2]!)) return <span key={`${keyPrefix}-l${i}`}>{link[1]}</span>;
       return (
         <a key={`${keyPrefix}-l${i}`} href={link[2]} target="_blank" rel="noreferrer noopener"
           className="font-medium text-brand underline underline-offset-2 hover:text-brand-700">

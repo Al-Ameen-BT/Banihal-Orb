@@ -318,7 +318,11 @@ export default function DashboardPage() {
 }
 
 function MemberDashboard() {
-  const { user } = useAuth();
+  const { user, hasFeature } = useAuth();
+  // Both panels read APIs the platform can switch off per organization; calling them anyway
+  // returns 403 FEATURE_DISABLED. Staff pass hasFeature checks too (see the Sidebar).
+  const chatOn = user?.role === 'ADMINISTRATOR' || hasFeature('chat');
+  const servicesOn = user?.role === 'ADMINISTRATOR' || hasFeature('services');
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [statusFilter, setStatusFilter] = useState<TicketStatus | 'ALL'>('ALL');
@@ -336,6 +340,7 @@ function MemberDashboard() {
   const { data: servicesData } = useQuery<{ services: OrganizationService[]; monthlyTotal: number }>({
     queryKey: ['my-services'],
     queryFn: () => orgsApi.getServices().then((r) => r.data as { services: OrganizationService[]; monthlyTotal: number }),
+    enabled: servicesOn,
     staleTime: 30_000,
   });
 
@@ -353,6 +358,7 @@ function MemberDashboard() {
   const { data: sessionsData, isLoading: chatLoading } = useQuery<{ sessions: ChatSessionSummary[] }>({
     queryKey: ['chat-sessions'],
     queryFn: () => chatApi.listSessions().then((r) => r.data as { sessions: ChatSessionSummary[] }),
+    enabled: chatOn,
     staleTime: 15_000,
   });
 
@@ -503,7 +509,7 @@ function MemberDashboard() {
             </motion.div>
 
             {/* Chat history */}
-            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.12 }}>
+            {chatOn && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.12 }}>
               <div className="flex items-baseline justify-between mb-4">
                 <h2 className="text-base font-semibold text-slate-900">Chat History</h2>
                 <Link href="/chat" className="text-xs font-semibold text-brand hover:text-brand-700 transition-colors">New conversation →</Link>
@@ -532,10 +538,9 @@ function MemberDashboard() {
                   ))}
                 </div>
               )}
-            </motion.div>
+            </motion.div>}
 
-            {/* Services (secondary) */}
-            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.14 }}>
+            {servicesOn && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.14 }}>
               <div className="flex items-baseline justify-between mb-4">
                 <h2 className="text-base font-semibold text-slate-900">Your Services</h2>
                 <span className="text-xs text-slate-400">
@@ -551,7 +556,7 @@ function MemberDashboard() {
                   {services.map((svc) => <ServiceCard key={svc.id} svc={svc} />)}
                 </div>
               )}
-            </motion.div>
+            </motion.div>}
 
           </div>
         </main>

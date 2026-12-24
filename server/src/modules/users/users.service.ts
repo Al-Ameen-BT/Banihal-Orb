@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { prisma } from '../../config/database';
 import { audit } from '../../lib/audit';
-import { assertPasswordNotReused, passwordFingerprint } from '../auth/passwordReuse';
+import { passwordFingerprint } from '../auth/passwordReuse';
 import { chatPrisma } from '../../config/chatDatabase';
 import { deactivateUserInTicketStores } from '../ticketing/ticketing.client';
 import { permissionsFor } from '../platform-roles/platformRoles.service';
@@ -81,8 +81,6 @@ export async function changeMyPassword(userId: string, input: ChangePasswordInpu
   const valid = await bcrypt.compare(input.currentPassword, user.passwordHash);
   if (!valid) throw Object.assign(new Error('Current password is incorrect'), { status: 400, code: 'INVALID_PASSWORD' });
 
-  // Block a password that another account already uses (self excluded).
-  await assertPasswordNotReused(input.newPassword, userId);
   const newHash = await bcrypt.hash(input.newPassword, 12);
   await prisma.user.update({
     where: { id: userId },
