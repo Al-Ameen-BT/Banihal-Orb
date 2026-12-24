@@ -6,6 +6,45 @@ const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-passwor
 // PWA manifests are fetched by the browser with no cookies from the origin root.
 const PUBLIC_FILES = ['/sw.js', '/manifest.webmanifest', '/manifest.json'];
 
+// ─── Content Security Policy (security audit F-07 follow-up) ─────────────────
+// A per-request nonce lets Next's own inline bootstrap scripts run while any
+// injected script does not; 'strict-dynamic' extends trust only to scripts those
+// load. Next reads the nonce from the REQUEST's CSP header and stamps it on its
+// scripts, which is why the policy is set on the request as well as the response.
+//
+// Rollout flag: CSP_MODE=report-only (default) sends Content-Security-Policy-
+// Report-Only — violations show in the browser console but nothing is blocked.
+// Set CSP_MODE=enforce once a week of normal use shows none.
+function contentSecurityPolicy(nonce: string): string {
+  const dev = process.env.NODE_ENV !== 'production';
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+function withCsp(req: NextRequest): NextResponse {
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  const header = process.env.CSP_MODE === 'enforce' ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
+  res.headers.set(header, policy);
+  return res;
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -14,7 +53,7 @@ export function middleware(req: NextRequest) {
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.match(/\.(png|jpg|jpeg|gif|svg|ico)$/i)
   ) {
-    return NextResponse.next();
+    return withCsp(req);
   }
 
   // accessToken lives 15 minutes; the session behind it lives 7 days and the axios
@@ -32,7 +71,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/login', req.url));
   }
 
-  return NextResponse.next();
+  return withCsp(req);
 }
 
 export const config = {

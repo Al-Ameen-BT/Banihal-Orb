@@ -10,10 +10,12 @@ const transporter = nodemailer.createTransport({
     user: env.SMTP_USER,
     pass: env.SMTP_PASS,
   } : undefined,
-  tls: {
-    ciphers: 'SSLv3',
-    rejectUnauthorized: false
-  }
+  // Certificates ARE verified: with verification off, anyone on the path to the
+  // relay could read reset links, MFA codes and the SMTP password (audit F-06).
+  // requireTLS refuses a STARTTLS-stripped plaintext session on 587. A relay with a
+  // private CA: point NODE_EXTRA_CA_CERTS at it rather than disabling checks.
+  requireTLS: env.SMTP_PORT !== 465,
+  tls: { minVersion: 'TLSv1.2' },
 });
 
 // ─── Brand palette for transactional security emails ─────────────────────────

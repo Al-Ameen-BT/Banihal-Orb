@@ -167,7 +167,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
     // access cookie expires after 15 minutes and may be absent here.
     const rawRefresh = (req.cookies['refreshToken'] as string | undefined) ?? null;
     const trusted = (req.cookies['trustedDevice'] as string | undefined) ?? null;
-    const outcome = await authService.initiateLogin(input, parseCurrentSession(req), rawRefresh, trusted);
+    const outcome = await authService.initiateLogin(input, parseCurrentSession(req), rawRefresh, trusted, req.ip);
     if (!outcome.mfaRequired) {
       setTokenCookies(res, outcome.tokens);
       res.json({ mfaRequired: false, message: 'Login successful' });
@@ -185,7 +185,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
 export async function verifyMfa(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const input = VerifyMfaSchema.parse(req.body);
-    const tokens = await authService.verifyMfa(input.challengeId, input.code);
+    const tokens = await authService.verifyMfa(input.challengeId, input.code, req.ip);
     setTokenCookies(res, tokens);
     if (input.rememberDevice) {
       const device = await authService.createTrustedDevice(tokens.userId);

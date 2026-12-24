@@ -25,12 +25,14 @@ interface SettledKey {
   enabled: boolean;
   expiresAt: Date | null;
   scopes: string[];
+  ticketStore: string;
+  customerIds: unknown;
 }
 
 async function settleKey(clientId: string): Promise<SettledKey | null> {
   const key = await prisma.externalApiKey.findUnique({
     where: { clientId },
-    select: { id: true, enabled: true, expiresAt: true, scopes: true },
+    select: { id: true, enabled: true, expiresAt: true, scopes: true, ticketStore: true, customerIds: true },
   });
   if (!key || !key.enabled) return null;
   if (key.expiresAt && key.expiresAt.getTime() < Date.now()) return null;
@@ -69,7 +71,12 @@ export async function externalAuth(req: Request, res: Response, next: NextFuncti
   // still holds — the current DB state is the authority for scope too.
   const scopes = (claims.scp ?? []).filter((s) => key.scopes.includes(s as string)) as ExternalScope[];
 
-  req.external = { clientId: claims.cid, keyId: key.id, scopes, store: claims.store, orgs: claims.orgs ?? [] };
+  // Store and orgs come from the KEY ROW, never from the token: a token is only as
+  // trustworthy as the signing secret, and a leaked JWT_ACCESS_SECRET must not let a
+  // forged claim reach the admin store or another org (security audit F-01).
+  const store = key.ticketStore === 'admin' ? 'admin' : 'default';
+  const orgs = Array.isArray(key.customerIds) ? key.customerIds.filter((o): o is string => typeof o === 'string') : [];
+  req.external = { clientId: claims.cid, keyId: key.id, scopes, store, orgs };
   next();
 
   const now = Date.now();

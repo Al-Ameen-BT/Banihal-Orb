@@ -135,9 +135,13 @@ model Projects {
   createdAt      DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime               @default(now()) @db.Timestamptz(6)
   deletedAt      DateTime?              @db.Timestamptz(6)
+  /// Main-DB Customer.id of the owning org; null = shared, platform-managed.
+  ownerCustomerId String?               @db.VarChar(255)
   ProjectMembers ProjectMembers[]
   Users          Users                  @relation(fields: [leadId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   Tickets        Tickets[]
+
+  @@index([ownerCustomerId])
 }
 
 model Roles {

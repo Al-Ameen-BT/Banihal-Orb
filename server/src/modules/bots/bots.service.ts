@@ -90,7 +90,7 @@ export async function createBotTicket(
       priority: input.priority,
       status: 'todo',
       assigneeId: bot.ticketUserId!,
-    }, user.customerId);
+    }, user.customerId, user.role); // role → the caller's project-visibility check applies (audit F-02)
   });
 
   await prisma.botTicketSubmission.create({

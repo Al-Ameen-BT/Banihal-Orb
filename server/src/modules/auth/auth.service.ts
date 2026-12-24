@@ -3,7 +3,8 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { Prisma, Role } from '@prisma/client';
 import { prisma } from '../../config/database';
-import { assertPasswordNotReused, passwordFingerprint } from './passwordReuse';
+import { passwordFingerprint } from './passwordReuse';
+import { assertLoginAllowed, loginLockState, recordLoginFailure, clearLoginFailures, logAuthFailure, MAX_IP_FAILURES, MAX_ACCOUNT_FAILURES } from './loginThrottle';
 import { env } from '../../config/env';
 import { uniqueOrgCode } from '../../utils/orgCode';
 import { ADMINISTRATION_ROLE_KEY } from '../../config/permissions';
@@ -210,7 +211,6 @@ export async function register(input: RegisterInput): Promise<RegistrationResult
   // resolves organizations BY domain.
   if (isPersonalEmailDomain(input.email)) throw workEmailRequired();
 
-  await assertPasswordNotReused(input.password);
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const slug = generateSlug(input.organizationName);
 
@@ -313,7 +313,6 @@ export async function registerUser(input: RegisterUserInput): Promise<Registrati
     );
   }
 
-  await assertPasswordNotReused(input.password);
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
 
   // Same bootstrap rule as register(): the first account on a platform with no
@@ -356,6 +355,11 @@ export interface CurrentSession {
   userId: string;
   sessionId: string;
 }
+
+// A valid bcrypt hash of a random string, compared against when the account does
+// not exist so both branches pay the same bcrypt cost (security audit F-12).
+let dummyHash: Promise<string> | null = null;
+const getDummyHash = () => (dummyHash ??= bcrypt.hash(crypto.randomBytes(16).toString('hex'), BCRYPT_ROUNDS));
 
 const invalidCredentials = () => Object.assign(new Error('Invalid credentials'), { status: 401, code: 'INVALID_CREDENTIALS' });
 const challengeInvalid = () => Object.assign(new Error('This verification code has expired. Please sign in again.'), { status: 400, code: 'MFA_CHALLENGE_INVALID' });
@@ -617,15 +621,34 @@ export async function initiateLogin(
   currentSession?: CurrentSession | null,
   rawRefreshToken?: string | null,
   trustedDeviceCookie?: string | null,
+  ip?: string,
 ): Promise<LoginOutcome> {
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     select: { id: true, email: true, customerId: true, role: true, platformRoleId: true, passwordHash: true, mfaEnabled: true, emailVerifiedAt: true, customer: { select: { mfaRequired: true, approved: true, suspended: true } } },
   });
-  if (!user) throw invalidCredentials();
-
-  const valid = await bcrypt.compare(input.password, user.passwordHash);
-  if (!valid) throw invalidCredentials();
+  // Lock check BEFORE the password is tested. The trusted-device lookup is only
+  // consulted when the account-wide tier has tripped: it is what lets the real
+  // user's own browser through a distributed attack. Unknown emails have no device.
+  let lock = await loginLockState(input.email, ip);
+  if (lock === 'account-locked' && user && await isTrustedDevice(user.id, trustedDeviceCookie)) lock = 'open';
+  if (lock !== 'open') {
+    logAuthFailure('LOGIN_LOCKED', input.email, { ip, tier: lock });
+    await assertLoginAllowed(input.email, ip); // throws the generic 429
+  }
+  // Same bcrypt cost whether or not the account exists, so response time is not an
+  // "is this email registered" oracle.
+  const valid = await bcrypt.compare(input.password, user?.passwordHash ?? await getDummyHash());
+  if (!user || !valid) {
+    const failures = await recordLoginFailure(input.email, ip);
+    logAuthFailure('LOGIN_FAILED', input.email, { ip, failures, knownAccount: !!user });
+    if (user) {
+      await prisma.auditLog.create({
+        data: { action: 'LOGIN_FAILED', performedById: user.id, customerId: user.customerId, metadata: { ip: ip ?? null, failures, locked: failures.ip >= MAX_IP_FAILURES || failures.account >= MAX_ACCOUNT_FAILURES } },
+      }).catch(() => {});
+    }
+    throw invalidCredentials();
+  }
 
   // Placed AFTER the password check on purpose: answering this before the password
   // is verified would turn login into an oracle for which addresses are registered.
@@ -674,6 +697,7 @@ export async function initiateLogin(
   // login and NO email code is issued — there is no mandatory OTP step.
   const mfaOn = user.mfaEnabled || user.customer.mfaRequired;
   if (!mfaOn) {
+    await clearLoginFailures(user.email, { ip });
     return { mfaRequired: false, tokens: await finalizeLogin(user) };
   }
 
@@ -683,6 +707,7 @@ export async function initiateLogin(
     await prisma.auditLog.create({
       data: { action: 'LOGIN_TRUSTED_DEVICE', performedById: user.id, customerId: user.customerId, metadata: { role: user.role } },
     }).catch(() => {});
+    await clearLoginFailures(user.email, { ip });
     return { mfaRequired: false, tokens: await finalizeLogin(user) };
   }
 
@@ -694,13 +719,21 @@ export async function initiateLogin(
 }
 
 // Step 2 of login: validate the emailed code and issue session tokens.
-export async function verifyMfa(challengeId: string, code: string): Promise<TokenPair & { userId: string }> {
+export async function verifyMfa(challengeId: string, code: string, ip?: string): Promise<TokenPair & { userId: string }> {
   const challenge = await prisma.emailMfaChallenge.findUnique({
     where: { id: challengeId },
-    include: { user: { select: { id: true, customerId: true, role: true, platformRoleId: true } } },
+    include: { user: { select: { id: true, email: true, customerId: true, role: true, platformRoleId: true } } },
   });
 
   if (!challenge || challenge.consumedAt || challenge.expiresAt < new Date()) throw challengeInvalid();
+  // The account-wide counter, not just this challenge's: resending a code resets
+  // the per-challenge attempts, so on its own that cap could be cycled forever.
+  try {
+    await assertLoginAllowed(challenge.user.email, ip);
+  } catch (err) {
+    logAuthFailure('LOGIN_LOCKED', challenge.user.email, { ip, stage: 'mfa' });
+    throw err;
+  }
 
   if (challenge.attempts >= env.MFA_MAX_ATTEMPTS) {
     await prisma.emailMfaChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
@@ -709,6 +742,11 @@ export async function verifyMfa(challengeId: string, code: string): Promise<Toke
 
   const ok = await bcrypt.compare(code, challenge.codeHash);
   if (!ok) {
+    const failures = await recordLoginFailure(challenge.user.email, ip);
+    logAuthFailure('MFA_FAILED', challenge.user.email, { ip, failures });
+    await prisma.auditLog.create({
+      data: { action: 'MFA_FAILED', performedById: challenge.user.id, customerId: challenge.user.customerId, metadata: { ip: ip ?? null, failures, locked: failures.ip >= MAX_IP_FAILURES || failures.account >= MAX_ACCOUNT_FAILURES } },
+    }).catch(() => {});
     const updated = await prisma.emailMfaChallenge.update({
       where: { id: challenge.id }, data: { attempts: { increment: 1 } }, select: { attempts: true },
     });
@@ -721,6 +759,7 @@ export async function verifyMfa(challengeId: string, code: string): Promise<Toke
 
   // Burn the challenge so the code can't be replayed.
   await prisma.emailMfaChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
+  await clearLoginFailures(challenge.user.email, { ip });
   const tokens = await finalizeLogin(challenge.user);
   return { ...tokens, userId: challenge.user.id };
 }
@@ -988,9 +1027,6 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
     throw Object.assign(new Error('Invalid or expired reset token'), { status: 400, code: 'INVALID_TOKEN' });
   }
 
-  // Reject a password another account already uses (self excluded — reusing your OWN
-  // previous password is a different policy and not blocked here).
-  await assertPasswordNotReused(input.newPassword, matchedToken.userId);
   const passwordHash = await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS);
 
   await prisma.user.update({
@@ -1009,6 +1045,8 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
   await prisma.refreshToken.deleteMany({ where: { userId: matchedToken.userId } });
   await dropPushSubscriptions(matchedToken.userId);
   await prisma.trustedDevice.deleteMany({ where: { userId: matchedToken.userId } }).catch(() => {});
+  // The lock message promises a reset unlocks the account — make that true.
+  await clearLoginFailures(matchedToken.user.email, { allIps: true });
 
   await prisma.auditLog.create({
     data: { action: 'PASSWORD_RESET', performedById: matchedToken.userId, customerId: matchedToken.user.customerId, metadata: { role: matchedToken.user.role } },

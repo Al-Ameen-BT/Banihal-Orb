@@ -316,9 +316,11 @@ function toProjectDTO(row: ProjectRow, lead: PersonRef | null): ProjectDTO {
   };
 }
 
-export async function listProjects(): Promise<ProjectDTO[]> {
+/** `owner` = main-DB customerId: that org's projects plus shared (null-owner) ones.
+ *  Omitted/null = platform staff or a machine client: every project in the store. */
+export async function listProjects(owner?: string | null): Promise<ProjectDTO[]> {
   const rows = await getTicketDb().projects.findMany({
-    where: { deletedAt: null },
+    where: { deletedAt: null, ...(owner ? { OR: [{ ownerCustomerId: null }, { ownerCustomerId: owner }] } : {}) },
     include: projectInclude,
     orderBy: { createdAt: 'desc' },
   });
@@ -333,7 +335,7 @@ export async function getProjectById(id: string): Promise<ProjectDTO | null> {
   return toProjectDTO(row, person(lead));
 }
 export function getProjectSettings(id: string) {
-  return getTicketDb().projects.findUnique({ where: { id }, select: { id: true, settings: true } });
+  return getTicketDb().projects.findUnique({ where: { id }, select: { id: true, settings: true, ownerCustomerId: true } });
 }
 export function setProjectSettings(id: string, settings: object) {
   return getTicketDb().projects.update({ where: { id }, data: { settings }, select: { id: true } });
@@ -369,9 +371,9 @@ export const RETAINED_PROJECT_NAME = 'Retained tickets';
 export async function getProjectForDelete(id: string) {
   const row = await getTicketDb().projects.findUnique({
     where: { id },
-    select: { id: true, name: true, leadId: true, _count: { select: { Tickets: true } } },
+    select: { id: true, name: true, leadId: true, ownerCustomerId: true, _count: { select: { Tickets: true } } },
   });
-  return row ? { id: row.id, name: row.name, leadId: row.leadId, tickets: row._count.Tickets } : null;
+  return row ? { id: row.id, name: row.name, leadId: row.leadId, ownerCustomerId: row.ownerCustomerId, tickets: row._count.Tickets } : null;
 }
 
 /**

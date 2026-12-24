@@ -17,6 +17,8 @@ Pod=b2b-nginx.pod
 # server's address changes or browsers reject it outright.
 Volume=/etc/b2b/nginx/b2b-site.conf:/etc/nginx/conf.d/default.conf:ro,Z
 Volume=/etc/nginx/ssl:/etc/nginx/ssl:ro,Z
+# Maintenance page + the on/off switch written by deploy/podman/maintenance.sh.
+Volume=/etc/b2b/nginx/maintenance:/etc/nginx/maintenance:ro,Z
 
 HealthCmd=nginx -t
 HealthInterval=60s

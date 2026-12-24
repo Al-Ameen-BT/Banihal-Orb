@@ -78,7 +78,9 @@ api.interceptors.response.use(
     }
 
     // 403 — redirect to access-denied page (skip on auth endpoints and silent checks)
-    if (status === 403 && !original._skipRetry && !isAuthEndpoint && !currentPath.startsWith('/403')) {
+    // A switched-off feature is not an access failure: pages explain it themselves (RoleGuard).
+    const featureOff = (error.response?.data as { code?: string } | undefined)?.code === 'FEATURE_DISABLED';
+    if (status === 403 && !featureOff && !original._skipRetry && !isAuthEndpoint && !currentPath.startsWith('/403')) {
       if (typeof window !== 'undefined') window.location.href = '/403';
       return Promise.reject(error);
     }

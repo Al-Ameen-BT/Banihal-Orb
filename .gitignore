@@ -23,3 +23,13 @@ squid/squid-bot/
 # Host package Python bytecode is generated locally by validation.
 __pycache__/
 *.pyc
+
+# Any env variant or backup (e.g. server/.env.bak-YYYYMMDD) — only templates are
+# tracked. A committed .env backup once leaked every production secret (audit 2026-12-24).
+.env*
+!.env.example
+!.env.example.new
+*.bak
+*.bak-*
+# Security audit reports describe live weaknesses — never commit them.
+security-reports/

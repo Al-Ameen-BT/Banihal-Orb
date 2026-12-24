@@ -33,9 +33,10 @@ const sendVerificationEmail = vi.fn().mockResolvedValue(true);
 vi.mock('../src/modules/mail/mail.service', () => ({
   sendVerificationEmail: (...a: unknown[]) => sendVerificationEmail(...a),
   sendPasswordResetEmail: vi.fn(), sendMfaCodeEmail: vi.fn(), sendInviteEmail: vi.fn(),
+  sendWelcomeEmail: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../src/modules/auth/passwordReuse', () => ({
-  assertPasswordNotReused: vi.fn(), passwordFingerprint: () => 'fp',
+  passwordFingerprint: () => 'fp',
 }));
 
 const auth = await import('../src/modules/auth/auth.service');

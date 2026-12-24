@@ -46,9 +46,11 @@ async function main() {
   await apply(swapDb(urls.ticket, 'b2b_ticket_test'), 'db/b2b_ticket.sql');
   await apply(swapDb(urls.ticket, 'b2b_ticket_test'), 'db/2026-09-09-tickets-resolved-at.sql');
   await apply(swapDb(urls.ticket, 'b2b_ticket_test'), 'db/2026-09-10-projects-deleted-at.sql');
+  await apply(swapDb(urls.ticket, 'b2b_ticket_test'), 'db/2026-12-24-projects-owner.sql');
   await apply(swapDb(urls.admin, 'b2b_ticketing_admin_test'), 'db/b2b_ticket.sql');
   await apply(swapDb(urls.admin, 'b2b_ticketing_admin_test'), 'db/2026-09-09-tickets-resolved-at.sql');
   await apply(swapDb(urls.admin, 'b2b_ticketing_admin_test'), 'db/2026-09-10-projects-deleted-at.sql');
+  await apply(swapDb(urls.admin, 'b2b_ticketing_admin_test'), 'db/2026-12-24-projects-owner.sql');
   console.log('PROVISION TEST DBS OK');
 }
 
