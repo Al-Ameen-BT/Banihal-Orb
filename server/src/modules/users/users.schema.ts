@@ -20,7 +20,7 @@ export const ChangePasswordSchema = z.object({
 });
 
 export const InviteUserSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   name: z.string().min(2).max(80),
   role: AssignableRole.default('USER'),
 });

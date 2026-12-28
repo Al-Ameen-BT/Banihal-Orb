@@ -210,6 +210,10 @@ export async function register(input: RegisterInput): Promise<RegistrationResult
   // stored domain: null, producing an org nobody could ever join — register-user
   // resolves organizations BY domain.
   if (isPersonalEmailDomain(input.email)) throw workEmailRequired();
+  // The unique index is case-sensitive; older rows may be mixed-case.
+  if (await prisma.user.findFirst({ where: { email: { equals: input.email, mode: 'insensitive' } }, select: { id: true } })) {
+    throw Object.assign(new Error('Email already registered'), { status: 409, code: 'EMAIL_EXISTS' });
+  }
 
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const slug = generateSlug(input.organizationName);
@@ -279,7 +283,7 @@ export async function register(input: RegisterInput): Promise<RegistrationResult
 // Self-registration for a member joining an existing organization. The org is
 // resolved from the work-email domain — no organization name is collected.
 export async function registerUser(input: RegisterUserInput): Promise<RegistrationResult> {
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
+  const existing = await prisma.user.findFirst({ where: { email: { equals: input.email, mode: 'insensitive' } } });
   if (existing) {
     throw Object.assign(new Error('Email already registered'), { status: 409, code: 'EMAIL_EXISTS' });
   }
@@ -548,8 +552,8 @@ export async function verifyEmail(rawToken: string): Promise<{
  * same rule forgotPassword follows.
  */
 export async function resendEmailVerification(email: string): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { email },
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
     select: { id: true, email: true, emailVerifiedAt: true },
   });
   if (!user || user.emailVerifiedAt) return; // unknown address, or nothing to do
@@ -623,8 +627,10 @@ export async function initiateLogin(
   trustedDeviceCookie?: string | null,
   ip?: string,
 ): Promise<LoginOutcome> {
-  const user = await prisma.user.findUnique({
-    where: { email: input.email },
+  // Case-insensitive: a phone that auto-capitalises "Ameen@…" used to miss the row,
+  // count as a wrong password, and lock the real (lowercase-keyed) account.
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: input.email, mode: 'insensitive' } },
     select: { id: true, email: true, customerId: true, role: true, platformRoleId: true, passwordHash: true, mfaEnabled: true, emailVerifiedAt: true, customer: { select: { mfaRequired: true, approved: true, suspended: true } } },
   });
   // Lock check BEFORE the password is tested. The trusted-device lookup is only
@@ -992,8 +998,8 @@ export async function redeemImpersonation(rawToken: string, byUserId: string): P
 }
 
 export async function forgotPassword(input: ForgotPasswordInput): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { email: input.email },
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: input.email, mode: 'insensitive' } },
   });
 
   // Do NOT reveal whether the email is registered (prevents account enumeration).

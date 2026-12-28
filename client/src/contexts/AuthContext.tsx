@@ -9,6 +9,9 @@ import { sessionEnded } from '@/lib/session-bus';
 // api used directly for the initial auth check (validateStatus suppresses 401 console errors)
 import type { User } from '@/lib/schemas';
 
+/** Org features a user may hold (org RBAC). 'tickets.create' is per-user only, never an org switch. */
+export type OrgFeature = 'squid' | 'credentials' | 'chat' | 'services' | 'tickets.create';
+
 // Step 1 of login either returns an MFA challenge (code emailed) or — on a
 // trusted device ("remember this device") — completes the session immediately.
 export interface MfaChallenge {
@@ -30,7 +33,7 @@ interface AuthContextValue {
   /** Does the signed-in user hold this platform permission? */
   can: (permission: string) => boolean;
   /** Is this optional organization feature enabled for the current user? */
-  hasFeature: (feature: 'squid' | 'credentials' | 'chat' | 'services') => boolean;
+  hasFeature: (feature: OrgFeature) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -147,7 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const hasFeature = useCallback(
-    (feature: 'squid' | 'credentials' | 'chat' | 'services') => {
+    (feature: OrgFeature) => {
       if (!user) return false;
       if (user.role === 'ADMINISTRATOR') return true;
       return !(user.disabledFeatures ?? []).includes(feature);

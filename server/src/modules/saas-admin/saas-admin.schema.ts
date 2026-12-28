@@ -170,7 +170,7 @@ export const LoginsByOrgSchema = z.object({
 // ─── Users (ADMINISTRATOR edits org users / admins) ─────────────────────────
 export const UpdateUserSchema = z.object({
   name: z.string().min(2).max(80).optional(),
-  email: z.string().email().optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
   mfaEnabled: z.boolean().optional(),
   role: z.enum(['USER', 'ORG_ADMIN']).optional(),  // ADMINISTRATOR never assignable via this schema
 }).refine((d) => Object.keys(d).length > 0, { message: 'At least one field required' });
@@ -205,7 +205,7 @@ export const RedeemImpersonationSchema = z.object({
 });
 
 export const InviteStaffSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   name: z.string().min(2).max(80),
   platformRoleId: z.string().min(1),
 });
@@ -215,7 +215,7 @@ export const InviteStaffSchema = z.object({
 // is the single path that reassigns a platform role.
 export const UpdateSadminSchema = z.object({
   name: z.string().min(2).max(80).optional(),
-  email: z.string().email().optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
   mfaEnabled: z.boolean().optional(),
   platformRoleId: z.string().min(1).optional(),
 }).refine((d) => Object.keys(d).length > 0, { message: 'At least one field required' });

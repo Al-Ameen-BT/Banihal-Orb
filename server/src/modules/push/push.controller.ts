@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../config/database';
-import { isPushConfigured } from '../../lib/webpush';
+import { isPushConfigured, vapidStatus, sendToSubscription } from '../../lib/webpush';
 import { env } from '../../config/env';
 import { SubscribeSchema, UnsubscribeSchema } from './push.schema';
 
@@ -73,6 +73,44 @@ export async function unsubscribe(req: Request, res: Response, next: NextFunctio
       where: { endpoint: input.endpoint, userId: req.user.userId },
     });
     res.json({ ok: true, removed: result.count });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /api/push/test — send one notification to THIS device only, and say exactly
+// where delivery stopped. Push fails silently by design, so without this nobody can
+// tell "not registered" from "push service refused" from "the OS hid it".
+// Scoped to the caller's own endpoint (and session): it can never reach anyone else.
+export async function sendTest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { endpoint } = UnsubscribeSchema.parse(req.body);
+    if (!isPushConfigured()) {
+      res.json({ result: 'server_not_configured', push: vapidStatus().status });
+      return;
+    }
+    const row = await prisma.pushSubscription.findFirst({
+      where: { endpoint, userId: req.user.userId },
+      select: { endpoint: true, p256dh: true, auth: true, sessionId: true },
+    });
+    if (!row) {
+      res.json({ result: 'not_registered' });
+      return;
+    }
+    if (row.sessionId && row.sessionId !== req.user.sessionId) {
+      res.json({ result: 'other_session' });
+      return;
+    }
+    const outcome = await sendToSubscription(row, {
+      title: 'Test notification',
+      body: 'Push notifications are working on this device.',
+      url: '/profile',
+      tag: 'push-test',
+    });
+    if (outcome.status === 'sent') res.json({ result: 'sent' });
+    else if (outcome.status === 'gone') res.json({ result: 'expired' });
+    // Status code only: the message can echo push-service internals.
+    else res.json({ result: 'rejected', statusCode: outcome.statusCode ?? null });
   } catch (err) {
     next(err);
   }

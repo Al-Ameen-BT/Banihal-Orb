@@ -478,7 +478,7 @@ function MemberDashboard() {
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-slate-900">Your Tickets</h2>
                 <div className="flex items-center gap-3">
-                  <Link href="/ticketing" className="text-xs font-semibold text-brand hover:text-brand-700 transition-colors">New ticket →</Link>
+                  {(isAdmin || hasFeature('tickets.create')) && <Link href="/ticketing" className="text-xs font-semibold text-brand hover:text-brand-700 transition-colors">New ticket →</Link>}
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value as TicketStatus | 'ALL')}

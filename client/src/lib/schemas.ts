@@ -49,6 +49,12 @@ export interface User {
   platformRole: { key: string; name: string } | null;
   /** Optional features disabled for this user's organization. */
   disabledFeatures?: string[];
+  /** Org RBAC: what this user may use (their org role ∩ the org's switches). From /users/me. */
+  orgPermissions?: string[];
+  /** The subset of disabledFeatures the platform switched off for the whole org. */
+  orgDisabledFeatures?: string[];
+  /** Org RBAC role; null → the org's default role. */
+  orgRoleId?: string | null;
   /**
    * The org's MFA enforcement, carried with the user's own flag so callers can
    * compute EFFECTIVE MFA (see mfaStatus in lib/display). Login has always used
