@@ -6,7 +6,7 @@ Wants=b2b-api.service b2b-web.service
 
 [Container]
 ContainerName=b2b-nginx
-Image=docker.io/library/nginx:1.27-alpine
+Image=docker.io/library/nginx:1.30-alpine
 Pod=b2b-nginx.pod
 
 # Config and certificates are bind-mounted READ-ONLY from the host, so

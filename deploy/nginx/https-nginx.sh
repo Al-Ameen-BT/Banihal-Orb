@@ -86,6 +86,12 @@ ok "nginx, curl and openssl present"
 
 NGINX_VER="$(nginx -v 2>&1 | sed 's|.*/||')"
 ok "nginx $NGINX_VER"
+# Distro packages lag (RHEL 9 ships 1.20.1) and scanners flag every CVE since.
+# Keep in step with the image pinned in deploy/podman/b2b-nginx.container.
+MIN_NGINX=1.30.0
+if [[ "$(printf '%s\n%s\n' "$NGINX_VER" "$MIN_NGINX" | sort -V | head -1)" != "$MIN_NGINX" ]]; then
+    warn "nginx $NGINX_VER is older than the supported $MIN_NGINX (known CVEs). Install the nginx.org stable package: https://nginx.org/en/linux_packages.html"
+fi
 
 # The template ships the `listen ... http2` form because every nginx understands
 # it — a hand-copied config must not be able to break the server. 1.25.1+ marks
@@ -349,6 +355,18 @@ REDIR="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "
 curl -sS "${CA[@]}" -o /dev/null --max-time 15 "$ORIGIN/" 2>/dev/null \
     && ok "TLS handshake validates against the installed certificate" \
     || bad "TLS handshake FAILED — cert/key mismatch, or :443 not reachable"
+
+# HTTP/2 and a version-less Server header: both prove THIS config is the live one
+# (an older hand-copied config served HTTP/1.1 and "nginx/1.20.1" on UAT).
+if curl -V 2>/dev/null | grep -q HTTP2; then
+    PROTO="$(curl -sS "${CA[@]}" --http2 -o /dev/null -w '%{http_version}' --max-time 15 "$ORIGIN/" 2>/dev/null || echo 0)"
+    [[ "$PROTO" == "2" ]] && ok "HTTP/2 negotiated" || bad "HTTP/2 not negotiated (got HTTP/$PROTO) — the live config is missing http2"
+else
+    warn "this curl has no HTTP/2 support — HTTP/2 not checked"
+fi
+SERVER_HDR="$(curl -sS "${CA[@]}" -o /dev/null -D - --max-time 15 "$ORIGIN/" 2>/dev/null | tr -d '\r' | grep -i '^server:' | head -1)"
+[[ "$SERVER_HDR" == *nginx/* ]] && bad "Server header leaks the version ($SERVER_HDR) — server_tokens off is not live" \
+    || ok "Server header carries no version"
 
 HEALTH="$(code "$ORIGIN/health")"
 [[ "$HEALTH" == "200" ]] && ok "/health returns 200 through nginx" \
