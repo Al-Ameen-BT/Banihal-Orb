@@ -123,6 +123,20 @@ if [ "$IS_DEV" = false ]; then
     run_as_owner "npm run build" "$CLIENT_DIR"
 fi
 
+# --- 6b. Web Push (VAPID) keys ---
+# Checked BEFORE the restart: a mismatched or malformed pair makes every push fail
+# while the app looks healthy. Missing keys only turn push off, so they warn; an
+# invalid pair stops the deploy with the running service untouched.
+echo "🔑 Validating Web Push (VAPID) keys in server/.env..."
+VAPID_RC=0
+run_as_owner "npm run --silent check:vapid" "$SERVER_DIR" || VAPID_RC=$?
+case "$VAPID_RC" in
+    0) ;;
+    2) echo "  ⚠️ Push notifications stay OFF. Generate a pair with 'cd server && npx web-push generate-vapid-keys'"
+       echo "     and set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in server/.env, then re-run this script." ;;
+    *) echo "❌ Fix the VAPID keys in server/.env (see above). Nothing was restarted."; exit 1 ;;
+esac
+
 # --- 7. Chatbot Backend Preflight Check ---
 # The Analytics Agent is the ONLY chat backend. (Ollama used to be checked here too;
 # nothing has called it since the agent took over managing its own model, so the
@@ -172,12 +186,48 @@ echo "🟢 Restarting service..."
 systemctl restart b2b.service
 
 # --- 10. Health Verification ---
-sleep 3
-echo "📊 Deployment Status Summary:"
+# `is-active` only proves the unit started; the API can be up with a database down.
+# /health pings every store and reports push; the web check proves Next is serving.
+# The unit binds API 3001 / web 3000 (b2b.service); 127.0.0.1 answers for any BIND_HOST.
+echo "📊 Verifying the deployment (up to 60s)..."
+HEALTH_URL="http://127.0.0.1:3001/health"
+CODE=000; BODY=""
+for _ in $(seq 1 30); do
+    RESP="$(curl -sS --max-time 3 -w $'\n%{http_code}' "$HEALTH_URL" 2>/dev/null || true)"
+    CODE="${RESP##*$'\n'}"; BODY="${RESP%$'\n'*}"
+    [ "$CODE" = "200" ] && break
+    sleep 2
+done
+
+FAILED=0
 if systemctl is-active --quiet b2b.service; then
-    echo "  b2b (API + Web): ACTIVE ✨"
+    echo "  b2b unit: ACTIVE"
 else
-    echo "  b2b (API + Web): FAILED ❌ (Check logs with: journalctl -u b2b -n 50)"
+    echo "  b2b unit: FAILED ❌"; FAILED=1
 fi
 
+if [ "$CODE" = "200" ]; then
+    echo "  API /health: OK ($BODY)"
+else
+    echo "  API /health: HTTP $CODE ❌ ${BODY:+($BODY)}"; FAILED=1
+fi
+
+WEB_CODE="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login 2>/dev/null || echo 000)"
+if [ "$WEB_CODE" = "200" ]; then
+    echo "  Web /login: OK"
+else
+    echo "  Web /login: HTTP $WEB_CODE ❌"; FAILED=1
+fi
+
+# Reported, not fatal: push is optional and the API runs fine without it.
+PUSH_STATE="$(grep -o '"push":"[a-z_]*"' <<<"$BODY" | cut -d'"' -f4)"
+case "$PUSH_STATE" in
+    ok) echo "  Web Push: VAPID pair valid" ;;
+    *)  echo "  ⚠️ Web Push: ${PUSH_STATE:-unknown} (see: journalctl -u b2b | grep 'Web Push')" ;;
+esac
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "❌ Deployment finished but the app is NOT healthy. Logs: journalctl -u b2b -n 80 --no-pager"
+    exit 1
+fi
 echo "🎉 Native systemd deployment process completed successfully!"
