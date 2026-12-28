@@ -14,12 +14,14 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { notify } from '@/lib/toast-bus';
 import { mfaStatus } from '@/lib/display';
 import { Shimmer } from '@/components/ui/Shimmer';
+import OrgRolesPanel from './OrgRolesPanel';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 interface OrgUser {
   id: string; name: string; email: string;
   role: 'USER' | 'ORG_ADMIN' | 'ADMINISTRATOR';
   mfaEnabled: boolean; lastLoginAt: string | null; createdAt: string;
+  orgRoleId?: string | null;
 }
 interface OrgService {
   id: string; name: string; description: string | null;
@@ -975,6 +977,15 @@ export default function OrgDetailPage() {
                   </tbody>
                 </table>
               </div>
+            </motion.div>
+
+            {/* Org RBAC — platform-managed: which features this org's members may use. */}
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, delay: 0.18 }}>
+              <div className="mb-4">
+                <h2 className="text-base font-semibold text-slate-900">Roles &amp; access</h2>
+                <p className="text-sm text-slate-500 mt-1">Choose what each role&apos;s members can use in this organization, then pick a role for each member.</p>
+              </div>
+              <OrgRolesPanel orgId={orgId} members={org.users} />
             </motion.div>
 
             {/* Open Requests */}

@@ -136,13 +136,16 @@ export const usersApi = {
   remove: (id: string) => api.delete(`/users/${id}`),
 };
 
-// Org RBAC — an org admin's own roles (ORG_ADMIN only, own org only).
+// Org RBAC — managed by platform staff (orgs.manage) for the organization in the URL.
 export const orgRolesApi = {
-  list: () => api.get('/org-roles'),
-  create: (data: { name: string; description?: string | null; permissions: string[]; isDefault?: boolean }) => api.post('/org-roles', data),
-  update: (id: string, data: { name?: string; permissions?: string[]; isDefault?: boolean }) => api.patch(`/org-roles/${id}`, data),
-  remove: (id: string) => api.delete(`/org-roles/${id}`),
-  assign: (userId: string, orgRoleId: string | null) => api.patch(`/org-roles/users/${userId}`, { orgRoleId }),
+  list: (orgId: string) => api.get(`/saas-admin/orgs/${orgId}/roles`),
+  create: (orgId: string, data: { name: string; description?: string | null; permissions: string[]; isDefault?: boolean }) =>
+    api.post(`/saas-admin/orgs/${orgId}/roles`, data),
+  update: (orgId: string, id: string, data: { name?: string; permissions?: string[]; isDefault?: boolean }) =>
+    api.patch(`/saas-admin/orgs/${orgId}/roles/${id}`, data),
+  remove: (orgId: string, id: string) => api.delete(`/saas-admin/orgs/${orgId}/roles/${id}`),
+  assign: (orgId: string, userId: string, orgRoleId: string | null) =>
+    api.patch(`/saas-admin/orgs/${orgId}/roles/users/${userId}`, { orgRoleId }),
 };
 
 export const orgsApi = {
@@ -261,6 +264,8 @@ export const ticketingApi = {
   listTickets: (params?: Record<string, unknown>) => api.get('/ticketing/tickets', { params }),
   getTicket: (id: string) => api.get(`/ticketing/tickets/${id}`),
   createTicket: (data: unknown) => api.post('/ticketing/tickets', data),
+  // Member dashboard counts: org total, org open, raised by me.
+  summary: () => api.get('/ticketing/summary'),
   updateTicket: (id: string, data: unknown) => api.patch(`/ticketing/tickets/${id}`, data),
   escalate: (id: string) => api.post(`/ticketing/tickets/${id}/escalate`),
   claim: (id: string) => api.post(`/ticketing/admin/tickets/${id}/claim`),

@@ -362,6 +362,14 @@ function MemberDashboard() {
     staleTime: 15_000,
   });
 
+  // Members: organization-wide counts (no ticket content) and what they raised.
+  const { data: summary } = useQuery<{ orgTotal: number; orgOpen: number; createdByMe: number }>({
+    queryKey: ['ticketing', 'summary'],
+    queryFn: () => ticketingApi.summary().then((r) => r.data as { orgTotal: number; orgOpen: number; createdByMe: number }),
+    enabled: user?.role === 'USER',
+    staleTime: 15_000,
+  });
+
   // Org-admin only: every ticket raised across the organization.
   const { data: orgData, isLoading: orgTicketsLoading } = useQuery<{ tickets: TicketDTO[] }>({
     queryKey: ['ticketing', 'org-tickets'],
@@ -419,6 +427,18 @@ function MemberDashboard() {
 
             {/* Platform announcements */}
             <AnnouncementBanners />
+
+            {/* Organization ticket counts (members) */}
+            {user?.role === 'USER' && (
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.03 }}>
+                <h2 className="text-base font-semibold text-slate-900 mb-4">Organization Tickets</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <StatTile label="Total Organization Tickets" value={summary?.orgTotal ?? 0}     tone="brand" />
+                  <StatTile label="Open Organization Tickets"  value={summary?.orgOpen ?? 0}      tone="amber" />
+                  <StatTile label="Tickets You Raised"         value={summary?.createdByMe ?? 0} tone="emerald" />
+                </div>
+              </motion.div>
+            )}
 
             {/* Organization tickets (org-admin only) */}
             {isAdmin && (

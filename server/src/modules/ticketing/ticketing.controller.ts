@@ -145,6 +145,14 @@ async function notifyOrgAdminsOfPendingTicket(
   }
 }
 
+// Member dashboard tiles: org total, org open, and tickets the caller raised.
+export async function ticketSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const me = await actor(req);
+    res.json(await service.ticketSummary(req.user.customerId, me.id));
+  } catch (err) { next(err); }
+}
+
 export async function listTickets(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const input = ListTicketsSchema.parse(req.query);

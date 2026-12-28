@@ -43,6 +43,8 @@ router.use(requirePermissionIfPlatform('tickets.view'));
 // Raising one is an org permission (org RBAC): ORG_ADMIN always, a USER only when
 // their org role grants tickets.create (off by default). Platform staff bypass it.
 router.get('/tickets', ticketingController.listTickets);
+// Customer dashboard counts (org-wide totals, no ticket content).
+router.get('/summary', requireRole('USER', 'ORG_ADMIN'), ticketingController.ticketSummary);
 router.post('/tickets', requireOrgFeature('tickets.create'), ticketingController.createTicket);
 router.get('/tickets/:id', ticketingController.getTicket);
 router.get('/projects', ticketingController.listProjects);

@@ -21,53 +21,60 @@ export interface OrgRolesData {
   roles: OrgRole[];
 }
 
-export const ORG_ROLES_KEY = ['org-roles'] as const;
-export const useOrgRoles = (enabled = true) =>
-  useQuery<OrgRolesData>({
-    queryKey: ORG_ROLES_KEY,
-    queryFn: () => orgRolesApi.list().then((r) => r.data as OrgRolesData),
-    enabled,
-    staleTime: 30_000,
-  });
+export interface OrgMember { id: string; name: string; email: string; role: string; orgRoleId?: string | null }
+
+const rolesKey = (orgId: string) => ['org-roles', orgId] as const;
 
 const errText = (err: unknown, fallback: string) =>
   (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? fallback;
 
 /**
- * Org RBAC: the org admin decides which features each role's members may use.
- * Admins always have everything; a member with no role gets the default role.
+ * Org RBAC, managed by platform staff: which features each of this organization's
+ * roles may use, and which role each member is on. Org admins always have
+ * everything; a member with no role gets the default role.
  */
-export default function OrgRolesPanel() {
+export default function OrgRolesPanel({ orgId, members }: { orgId: string; members: OrgMember[] }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
-  const { data, isLoading } = useOrgRoles();
+  const { data, isLoading } = useQuery<OrgRolesData>({
+    queryKey: rolesKey(orgId),
+    queryFn: () => orgRolesApi.list(orgId).then((r) => r.data as OrgRolesData),
+    staleTime: 30_000,
+  });
   const [newName, setNewName] = useState('');
 
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ORG_ROLES_KEY });
-    void qc.invalidateQueries({ queryKey: ['users'] });
+    void qc.invalidateQueries({ queryKey: rolesKey(orgId) });
+    void qc.invalidateQueries({ queryKey: ['org-detail'] });
   };
 
   const create = useMutation({
-    mutationFn: (name: string) => orgRolesApi.create({ name, permissions: data?.builtinDefault ?? [] }),
+    mutationFn: (name: string) => orgRolesApi.create(orgId, { name, permissions: data?.builtinDefault ?? [] }),
     onSuccess: () => { setNewName(''); refresh(); notify('Role created.', 'success'); },
     onError: (err) => notify(errText(err, 'Could not create the role.'), 'error'),
   });
   const update = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: { permissions?: string[]; isDefault?: boolean } }) => orgRolesApi.update(id, patch),
+    mutationFn: ({ id, patch }: { id: string; patch: { permissions?: string[]; isDefault?: boolean } }) => orgRolesApi.update(orgId, id, patch),
     onSuccess: refresh,
     onError: (err) => notify(errText(err, 'Could not save the role.'), 'error'),
   });
   const remove = useMutation({
-    mutationFn: (id: string) => orgRolesApi.remove(id),
+    mutationFn: (id: string) => orgRolesApi.remove(orgId, id),
     onSuccess: refresh,
     onError: (err) => notify(errText(err, 'Could not delete the role.'), 'error'),
+  });
+  const assign = useMutation({
+    mutationFn: ({ userId, orgRoleId }: { userId: string; orgRoleId: string | null }) => orgRolesApi.assign(orgId, userId, orgRoleId),
+    onSuccess: () => { refresh(); notify('Access updated — applies on the member’s next action.', 'success'); },
+    onError: (err) => notify(errText(err, 'Could not change access.'), 'error'),
   });
 
   const perms = data?.permissions ?? [];
   const roles = data?.roles ?? [];
   const hasDefault = roles.some((r) => r.isDefault);
   const busy = update.isPending || remove.isPending;
+  const plainMembers = members.filter((m) => m.role === 'USER');
+  const defaultName = roles.find((r) => r.isDefault)?.name ?? 'Built-in';
 
   const toggle = (role: OrgRole, key: string) =>
     update.mutate({
@@ -168,6 +175,27 @@ export default function OrgRolesPanel() {
           Create role
         </GlowButton>
       </form>
+      <div className="border-t border-slate-100 p-4">
+        <h3 className="text-sm font-semibold text-slate-900">Member access</h3>
+        <p className="text-xs text-slate-500 mt-0.5 mb-3">Org admins always have every feature, so only members are listed.</p>
+        {plainMembers.length === 0 ? (
+          <p className="text-xs text-slate-500">This organization has no members yet.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {plainMembers.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <span className="text-sm text-slate-900">{m.name} <span className="text-xs text-slate-500">{m.email}</span></span>
+                <select className="input !py-1 !px-2 text-xs w-auto" aria-label={`Role for ${m.name}`}
+                  value={m.orgRoleId ?? ''} disabled={assign.isPending}
+                  onChange={(e) => assign.mutate({ userId: m.id, orgRoleId: e.target.value || null })}>
+                  <option value="">Default ({defaultName})</option>
+                  {roles.filter((r) => !r.isDefault).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
