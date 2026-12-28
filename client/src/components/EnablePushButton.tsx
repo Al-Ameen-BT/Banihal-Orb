@@ -9,7 +9,6 @@ import {
   disablePush,
   syncSubscription,
   vapidPublicKey,
-  isPushOptedOut,
   type PushPermission,
 } from '@/lib/push-client';
 
@@ -20,20 +19,21 @@ export default function EnablePushButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false); // avoids SSR/first-paint flicker
-  // Permission stays 'granted' after "Turn off" (a page can't revoke it), so on/off is this.
-  const [optedOut, setOptedOut] = useState(false);
+  // On = this device really holds a saved subscription. Permission alone can't say:
+  // it stays 'granted' after "Turn off" (a page can't revoke it) and after a failed enable.
+  const [active, setActive] = useState(false);
 
   // Resolve state on mount, and (Safari has no pushsubscriptionchange) keep the
   // server row fresh with an idempotent sync when permission is already granted.
   useEffect(() => {
     setPermission(getPermission());
-    setOptedOut(isPushOptedOut());
-    setReady(true);
-    if (!isPushSupported()) return;
+    if (!isPushSupported()) { setReady(true); return; }
     // Warm the memoized key fetch now, so the click handler below doesn't spend
     // a round-trip between granting permission and subscribing.
     void vapidPublicKey();
-    if (Notification.permission === 'granted') void syncSubscription();
+    if (Notification.permission !== 'granted') { setReady(true); return; }
+    // No-op (synced: false) when turned off on this device.
+    void syncSubscription().then((r) => { setActive(r.synced); setReady(true); });
   }, []);
 
   const onEnable = useCallback(async () => {
@@ -43,10 +43,10 @@ export default function EnablePushButton() {
       // Permission is requested inside this user-gesture handler (via enablePush).
       const res = await enablePush();
       setPermission(getPermission());
-      if (res.ok) setOptedOut(false);
+      setActive(res.ok);
       if (!res.ok) {
         if (res.reason === 'denied') setError('Notifications are blocked. Enable them in your browser settings.');
-        else if (res.reason === 'no-key') setError('Push is not configured (missing VAPID key).');
+        else if (res.reason === 'no-key') setError('Couldn’t get the push key from the server. Try again; if this keeps happening, push isn’t set up on the server (VAPID keys missing).');
         else if (res.reason === 'unsupported') setError('This browser does not support push notifications.');
         else if (res.reason === 'insecure-context') setError('Desktop notifications require an https:// connection.');
         else setError(res.message ?? 'Could not enable notifications.');
@@ -62,7 +62,7 @@ export default function EnablePushButton() {
     try {
       const res = await disablePush(true);
       setPermission(getPermission());
-      setOptedOut(true);
+      setActive(false);
       if (!res.ok) setError(res.message ?? 'Could not disable notifications.');
     } finally {
       setBusy(false);
@@ -113,8 +113,8 @@ export default function EnablePushButton() {
     );
   }
 
-  // ── State: granted, but turned off on this device ──
-  if (permission === 'granted' && optedOut) {
+  // ── State: granted, but not subscribed (turned off, or enabling failed) ──
+  if (permission === 'granted' && !active) {
     return (
       <div className="space-y-2">
         <div className="flex items-center gap-3">

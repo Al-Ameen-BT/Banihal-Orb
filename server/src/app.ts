@@ -16,6 +16,7 @@ import { requireRole } from './middleware/rbac.middleware';
 import { requireOrgFeature } from './middleware/feature.middleware';
 import { errorHandler } from './middleware/errorHandler';
 import { originCheck } from './middleware/originCheck';
+import { vapidStatus } from './lib/webpush';
 
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
@@ -116,7 +117,10 @@ app.get('/health', async (_req, res) => {
   ]);
   const databases = { main, chat, ticket, ticketAdmin };
   const ok = Object.values(databases).every((s) => s === 'connected');
-  res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', version: productVersion.version, databases });
+  // Push is reported, not gated on: it is optional, and a probe that fails on it
+  // would restart a healthy API. Only the status word; the fault is in the API log.
+  const push = vapidStatus().status;
+  res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', version: productVersion.version, databases, push });
 });
 
 // ─── Protected routes ────────────────────────────────────────────────────────

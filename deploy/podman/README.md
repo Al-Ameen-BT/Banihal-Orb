@@ -302,6 +302,17 @@ impersonation keys, and restarts the app inside a maintenance window. The VAPID
 (push) keys rotate only with `--rotate-vapid`: a new pair cuts off every device's
 push until its user reopens the app, so use it only after a suspected key leak.
 
+Before restarting, the update validates the VAPID pair in `server.env` (format, and
+that the two halves match) and stops on a bad pair; missing keys only warn. Check by
+hand at any time, without touching the running app:
+
+```
+sudo podman run --rm --env-file /etc/b2b/server.env localhost/b2b-api:latest node dist/scripts/checkVapid.js
+```
+
+`/health` also reports `"push": "ok" | "not_configured" | "invalid"` (informational:
+it never turns health red), and the API logs the exact fault at startup.
+
 nginx is not restarted: its config is reloaded in place, so connections are never
 dropped. Only when `b2b-nginx.container` or `b2b-nginx.pod` changed is the
 `b2b-nginx-pod` restarted (about two seconds). Never `systemctl restart b2b-nginx`

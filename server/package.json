@@ -24,7 +24,8 @@
     "backfill:project-owners": "tsx src/scripts/backfillProjectOwners.ts",
     "rotate:encryption-key": "tsx src/scripts/rotateEncryptionKey.ts",
     "external:keys": "tsx scripts/external-api-keys.ts",
-    "validate:escalations": "tsx scripts/validate-escalation-numbering.ts"
+    "validate:escalations": "tsx scripts/validate-escalation-numbering.ts",
+    "check:vapid": "tsx src/scripts/checkVapid.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.2",
