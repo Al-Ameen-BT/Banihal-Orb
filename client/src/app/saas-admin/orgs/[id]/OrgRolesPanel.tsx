@@ -85,9 +85,13 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
   const onDelete = async (role: OrgRole) => {
     const ok = await confirm({
       title: `Delete “${role.name}”?`,
-      message: role._count.users > 0
-        ? `${role._count.users} member${role._count.users === 1 ? '' : 's'} will move to the default role.`
-        : 'No members use this role.',
+      // Deleting the default widens access for everyone without a role: they fall back
+      // to the built-in default. Say so instead of letting it happen silently.
+      message: role.isDefault
+        ? 'This is the default role. Members without a role will fall back to the built-in default: every feature except raising tickets.'
+        : role._count.users > 0
+          ? `${role._count.users} member${role._count.users === 1 ? '' : 's'} will move to the default role.`
+          : 'No members use this role.',
       confirmText: 'Delete role',
       variant: 'danger',
     });
