@@ -4,7 +4,9 @@ const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-passwor
 
 // Files that must be reachable without a session. Web Push service workers and
 // PWA manifests are fetched by the browser with no cookies from the origin root.
-const PUBLIC_FILES = ['/sw.js', '/manifest.webmanifest', '/manifest.json'];
+// robots.txt/sitemap.xml: crawlers and scanners probe them; a 404 beats a bodied
+// 307-to-login with no Content-Type (ZAP "Content-Type Header Missing").
+const PUBLIC_FILES = ['/sw.js', '/manifest.webmanifest', '/manifest.json', '/robots.txt', '/sitemap.xml'];
 
 // ─── Content Security Policy (security audit F-07 follow-up) ─────────────────
 // A per-request nonce lets Next's own inline bootstrap scripts run while any
@@ -21,7 +23,12 @@ function contentSecurityPolicy(nonce: string): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
-    "style-src 'self' 'unsafe-inline'",
+    // <style>/<link> need the nonce; only style="" attributes stay inline — React
+    // style props, framer-motion and recharts set them, and they cannot run script.
+    // Dev keeps 'unsafe-inline' for elements: hot reload injects <style> tags.
+    `style-src 'self' 'nonce-${nonce}'`,
+    `style-src-elem 'self' ${dev ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
+    "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,

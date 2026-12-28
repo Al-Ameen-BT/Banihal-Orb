@@ -15,6 +15,7 @@ import { tenantMiddleware } from './middleware/tenant.middleware';
 import { requireRole } from './middleware/rbac.middleware';
 import { requireOrgFeature } from './middleware/feature.middleware';
 import { errorHandler } from './middleware/errorHandler';
+import { originCheck } from './middleware/originCheck';
 
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
@@ -67,6 +68,7 @@ app.use(helmet({
   },
 }));
 app.use(cors(corsOptions));
+app.use('/api', originCheck);
 app.use(globalRateLimiter);
 app.use(cookieParser());
 // verify() keeps the raw body bytes around so the squid agent's per-request
