@@ -529,7 +529,7 @@ export async function getOrgDetail(orgId: string) {
     include: {
       _count: { select: { users: true, services: true, requests: true } },
       users: {
-        select: { id: true, name: true, email: true, role: true, mfaEnabled: true, lastLoginAt: true, createdAt: true },
+        select: { id: true, name: true, email: true, role: true, mfaEnabled: true, lastLoginAt: true, createdAt: true, orgRoleId: true },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       },
       services: {

@@ -1,7 +1,8 @@
 // ─── Organization permission registry (org RBAC) ─────────────────────────────
 // What an organization's own roles (OrgRole) can grant to its USERs. The keys are
 // CODE; which keys a role holds is DATA. Platform staff never use these — they
-// have config/permissions.ts. ORG_ADMIN holds every key.
+// have config/permissions.ts. ORG_ADMIN holds every key. Roles are defined and
+// assigned by platform staff (orgs.manage), never by the organization itself.
 //
 // The four feature keys match Customer.disabledFeatures, so a platform-level
 // switch-off still wins: a feature off for the org is off for every role in it.

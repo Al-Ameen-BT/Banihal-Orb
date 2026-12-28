@@ -28,17 +28,38 @@ export async function ticketAccessScope(user: Caller): Promise<string[] | null> 
   if (user.role === 'ADMINISTRATOR' && getTicketDbScope() === 'admin') return null;
   const me = await resolveTicketActor(user.userId, user.role);
   if (user.role !== 'ORG_ADMIN') return [me.id];
-
-  // Whole organization: map every org member's email to its bridged ticket-store
-  // user id. Members without a bridged row have no tickets, so omitting them is safe.
-  const orgUsers = await prisma.user.findMany({ where: { customerId: user.customerId }, select: { email: true } });
-  const emails = orgUsers.map((u) => u.email.toLowerCase());
-  const bridged = emails.length
-    ? await getTicketDb().users.findMany({ where: { email: { in: emails } }, select: { id: true } })
-    : [];
-  const ids = new Set(bridged.map((b) => b.id));
+  const ids = new Set(await orgTicketUserIds(user.customerId));
   ids.add(me.id);
   return [...ids];
+}
+
+/**
+ * Every member of an organization, as ticket-store user ids (read-only: no bridging).
+ * Members without a bridged row have no tickets, so omitting them is safe.
+ */
+export async function orgTicketUserIds(customerId: string): Promise<string[]> {
+  const orgUsers = await prisma.user.findMany({ where: { customerId }, select: { email: true } });
+  const emails = orgUsers.map((u) => u.email.toLowerCase());
+  if (!emails.length) return [];
+  const bridged = await getTicketDb().users.findMany({ where: { email: { in: emails } }, select: { id: true } });
+  return bridged.map((b) => b.id);
+}
+
+/**
+ * Counts for a member's dashboard. Counts only — a member still cannot open or list
+ * other members' tickets (ticketAccessScope keeps them to their own).
+ * "Open" is anything not completed, matching the dashboard's other tiles.
+ */
+export async function ticketSummary(customerId: string, meTicketUserId: string) {
+  const ids = [...new Set([...(await orgTicketUserIds(customerId)), meTicketUserId])];
+  const org = { OR: [{ reporterId: { in: ids } }, { assigneeId: { in: ids } }] };
+  const db = getTicketDb();
+  const [orgTotal, orgOpen, createdByMe] = await Promise.all([
+    db.tickets.count({ where: org }),
+    db.tickets.count({ where: { AND: [org, { status: { not: 'completed' } }] } }),
+    db.tickets.count({ where: { reporterId: meTicketUserId } }),
+  ]);
+  return { orgTotal, orgOpen, createdByMe };
 }
 
 function ownedBy(scope: string[], owners: { reporterId: string; assigneeId: string | null } | null): boolean {

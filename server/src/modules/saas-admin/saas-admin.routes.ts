@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as saasAdminController from './saas-admin.controller';
 import { requirePermission } from '../../middleware/rbac.middleware';
+import orgRolesRoutes from '../org-roles/orgRoles.routes';
 
 // Mounted at /api/saas-admin behind requireRole('ADMINISTRATOR') (app.ts).
 //
@@ -37,6 +38,8 @@ router.delete('/orgs/:id', requirePermission('orgs.delete'), saasAdminController
 router.get('/orgs/:id/assignee-settings', requirePermission('orgs.manage'), saasAdminController.getAssigneeSettingsForOrg);
 router.put('/orgs/:id/assignee-settings', requirePermission('orgs.manage'), saasAdminController.updateAssigneeSettingsForOrg);
 router.get('/orgs/:id/detail', requirePermission('orgs.manage'), saasAdminController.getOrgDetail);
+// Org RBAC: which features each organization's members may use. Platform-only.
+router.use('/orgs/:id/roles', requirePermission('orgs.manage'), orgRolesRoutes);
 
 // People (org admins / impersonation / cross-org user mgmt)
 router.get('/admins', requirePermission('users.manage'), saasAdminController.listOrgAdmins);

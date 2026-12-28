@@ -45,7 +45,7 @@ export async function orgPermissionsFor(userId: string): Promise<OrgPermissionKe
   });
 }
 
-// ─── Management (ORG_ADMIN, own org only) ────────────────────────────────────
+// ─── Management (platform staff with orgs.manage, for the org in the URL) ────
 const roleSelect = {
   id: true, name: true, description: true, permissions: true, isDefault: true, updatedAt: true,
   _count: { select: { users: true } },
@@ -54,6 +54,12 @@ const roleSelect = {
 const notFound = () => Object.assign(new Error('Role not found'), { status: 404, code: 'NOT_FOUND' });
 const nameTaken = () => Object.assign(new Error('A role with that name already exists'), { status: 409, code: 'ROLE_NAME_TAKEN' });
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === 'P2002';
+
+export async function assertOrgExists(customerId: string): Promise<void> {
+  if (!(await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true } }))) {
+    throw Object.assign(new Error('Organization not found'), { status: 404, code: 'NOT_FOUND' });
+  }
+}
 
 export async function listRoles(customerId: string) {
   return prisma.orgRole.findMany({ where: { customerId }, select: roleSelect, orderBy: { name: 'asc' } });
@@ -116,7 +122,7 @@ export async function assignRole(customerId: string, userId: string, orgRoleId: 
   if (!target) throw Object.assign(new Error('User not found'), { status: 404, code: 'NOT_FOUND' });
   // Only plain members are governed by org roles; admins hold everything already.
   if (target.role !== 'USER') {
-    throw Object.assign(new Error('Organization roles apply to members only — admins already have every permission.'), { status: 400, code: 'NOT_A_MEMBER' });
+    throw Object.assign(new Error('Organization roles apply to members only — org admins already have every permission.'), { status: 400, code: 'NOT_A_MEMBER' });
   }
   if (orgRoleId && !(await prisma.orgRole.findFirst({ where: { id: orgRoleId, customerId }, select: { id: true } }))) throw notFound();
 

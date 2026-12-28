@@ -16,10 +16,10 @@ export default function FeatureLockedDialog({ feature, onClose }: { feature: key
         <h2 id="feature-locked-title" className="text-base font-semibold text-slate-900">{LABEL[feature]} isn&apos;t enabled</h2>
         <p className="text-sm text-slate-600">
           {byOrgRole
-            ? 'Your role doesn’t include this feature. Ask your organization admin to give you access.'
+            ? 'Your role doesn’t include this feature. To change your access, please contact Banihal Technologies.'
             : 'This feature isn’t enabled for your organization. To get access, please contact Banihal Technologies.'}
         </p>
-        {!byOrgRole && <SupportPhone variant="text" />}
+        <SupportPhone variant="text" />
         <button type="button" onClick={onClose} autoFocus
           className="w-full rounded-lg bg-brand text-white text-sm font-semibold py-2 cursor-pointer hover:bg-brand-700">
           Back to dashboard

@@ -6,7 +6,8 @@ import { orgPermissionsFor } from '../modules/org-roles/orgRoles.service';
 export type OrgFeature = 'squid' | 'credentials' | 'chat' | 'services';
 
 /**
- * Gate an org permission: the caller's org role (org RBAC) intersected with the
+ * Gate an org permission: the caller's org role (org RBAC, managed by platform
+ * staff) intersected with the
  * org's feature switches. Platform staff (`ADMINISTRATOR`) bypass it; `ORG_ADMIN`
  * holds every permission the org has switched on; a `USER` holds what their org
  * role (or the org default) grants. Refusals are 403 FEATURE_DISABLED, which the
@@ -21,7 +22,7 @@ export function requireOrgFeature(feature: OrgPermissionKey) {
       }
       if (!(await orgPermissionsFor(req.user.userId)).includes(feature)) {
         next(Object.assign(
-          new Error(`"${feature}" isn't available to your account. Ask your organization admin for access.`),
+          new Error(`"${feature}" isn't available to your account. Contact Banihal Technologies to change your access.`),
           { status: 403, code: 'FEATURE_DISABLED', feature },
         ));
         return;

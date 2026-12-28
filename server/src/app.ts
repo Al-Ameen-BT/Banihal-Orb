@@ -20,7 +20,6 @@ import { vapidStatus } from './lib/webpush';
 
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
-import orgRolesRoutes from './modules/org-roles/orgRoles.routes';
 import orgsRoutes from './modules/organizations/organizations.routes';
 import saasAdminRoutes from './modules/saas-admin/saas-admin.routes';
 import chatRoutes from './modules/chat/chat.routes';
@@ -130,7 +129,6 @@ app.use('/api', authMiddleware as express.RequestHandler);
 // Tenant-scoped routes: inject orgId into Prisma context
 const withTenant = tenantMiddleware as express.RequestHandler;
 app.use('/api/users', withTenant, usersRoutes);
-app.use('/api/org-roles', withTenant, orgRolesRoutes);
 app.use('/api/organizations', withTenant, orgsRoutes);
 app.use('/api/chat', withTenant, requireOrgFeature('chat'), chatRoutes);
 // Signed /v1 agent API (one-shot role-scoped chat + complaint analytics). Distinct

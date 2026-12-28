@@ -48,7 +48,7 @@ async function executeOnTicketApproved(ticket: TicketDTO): Promise<void> {
 }
 
 // Tenant-scoping guards for the ticket store (close the cross-org IDOR).
-export { ticketAccessScope, assertTicketAccess, assertAttachmentAccess } from './access';
+export { ticketAccessScope, assertTicketAccess, assertAttachmentAccess, ticketSummary } from './access';
 
 type CreateTicketInput = z.infer<typeof CreateTicketSchema>;
 type UpdateTicketInput = z.infer<typeof UpdateTicketSchema>;
