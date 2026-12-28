@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { usersApi, orgsApi, saasAdminApi } from '@/lib/api';
+import { usersApi, orgsApi, saasAdminApi, orgRolesApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { roleBadgeFor, mfaStatus } from '@/lib/display';
 import { notify } from '@/lib/toast-bus';
@@ -17,6 +17,7 @@ import Toggle from '@/components/ui/Toggle';
 import { ShimmerRow } from '@/components/ui/Shimmer';
 import SummaryTile from '@/components/ui/SummaryTile';
 import type { User, Customer } from '@/lib/schemas';
+import OrgRolesPanel, { useOrgRoles, ORG_ROLES_KEY } from './OrgRolesPanel';
 
 // ─── Confirmation Modal ─────────────────────────────────────────────────────
 function ConfirmDeleteModal({
@@ -197,7 +198,14 @@ export default function UsersPage() {
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'USER' | 'ORG_ADMIN' }) => usersApi.changeRole(id, { role }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      const d = res.data as { name?: string; sessionEnded?: boolean };
+      const who = d.name ?? 'They';
+      notify(d.sessionEnded
+        ? `Role updated — ${who} was signed out and must sign in again.`
+        : `Role updated — applies the next time ${who} signs in.`, 'success');
+    },
   });
 
   // Both removals can be refused server-side (SELF_REMOVE, PROVIDER_ORG, …). Without
@@ -253,6 +261,19 @@ export default function UsersPage() {
     onError: (err) => notify((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not update the role.', 'error'),
   });
 
+  // Org RBAC: which role each member is on (org admins only — staff have their own roles).
+  const { data: orgRoles } = useOrgRoles(user?.role === 'ORG_ADMIN');
+  const defaultRoleName = orgRoles?.roles.find((r) => r.isDefault)?.name ?? 'Built-in';
+  const assignMutation = useMutation({
+    mutationFn: ({ id, orgRoleId }: { id: string; orgRoleId: string | null }) => orgRolesApi.assign(id, orgRoleId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      void qc.invalidateQueries({ queryKey: ORG_ROLES_KEY });
+      notify('Access updated — applies on their next action.', 'success');
+    },
+    onError: (err) => notify((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not change access.', 'error'),
+  });
+
   const userColumns = [
     { key: 'name',  header: 'Name', render: (row: User) => <span className="font-medium text-slate-900">{row.name}</span> },
     { key: 'email', header: 'Email', render: (row: User) => <span className="text-slate-500">{row.email}</span> },
@@ -268,6 +289,19 @@ export default function UsersPage() {
         );
       },
     },
+    ...(user?.role === 'ORG_ADMIN' ? [{
+      key: 'orgRoleId', header: 'Access',
+      render: (row: User) => row.role !== 'USER'
+        ? <span className="text-xs text-slate-500">All features</span>
+        : (
+          <select className="input !py-1 !px-2 text-xs w-auto" aria-label={`Access role for ${row.name}`}
+            value={row.orgRoleId ?? ''} disabled={assignMutation.isPending}
+            onChange={(e) => assignMutation.mutate({ id: row.id, orgRoleId: e.target.value || null })}>
+            <option value="">Default ({defaultRoleName})</option>
+            {(orgRoles?.roles ?? []).filter((r) => !r.isDefault).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        ),
+    }] : []),
     {
       key: 'mfaEnabled', header: 'MFA',
       render: (row: User) => {
@@ -434,6 +468,17 @@ export default function UsersPage() {
                 />
               </div>
             </motion.div>
+            )}
+
+            {/* Org RBAC — roles decide which features members may use. */}
+            {user?.role === 'ORG_ADMIN' && (
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: 0.15 }}>
+                <div className="mb-4">
+                  <h2 className="text-base font-semibold text-slate-900">Roles &amp; access</h2>
+                  <p className="text-sm text-slate-500 mt-1">Choose what each role&apos;s members can use, then pick a role for each member in the table above.</p>
+                </div>
+                <OrgRolesPanel />
+              </motion.div>
             )}
 
             {/* ─── Platform admins: Unified Directory + Activity ──────── */}

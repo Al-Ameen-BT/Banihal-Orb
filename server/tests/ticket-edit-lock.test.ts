@@ -35,6 +35,12 @@ async function createTicket(cookies: string[], title = 'Under lock and key', ass
   return res.body as { id: string; ticketNumber: string };
 }
 
+// Org RBAC: a member raises tickets only when their org role grants tickets.create.
+async function grantTicketCreate(orgId: string, userId: string) {
+  const role = await prisma.orgRole.create({ data: { customerId: orgId, name: `Raisers ${userId}`, permissions: ['tickets.create'] } });
+  await prisma.user.update({ where: { id: userId }, data: { orgRoleId: role.id } });
+}
+
 describe.skipIf(!ready)('Ticket edit lock', () => {
   beforeEach(cleanDb);
   afterAll(async () => { await prisma.$disconnect(); });
@@ -42,7 +48,8 @@ describe.skipIf(!ready)('Ticket edit lock', () => {
   it(`lets a plain USER edit their OWN ticket${ready ? '' : ` (SKIPPED: ${ticketDbSkipReason()})`}`, async () => {
     const org = await createTestOrg('Creator Edit Org');
     await createTestUser(org.id, 'orgadmin@example.com', 'ORG_ADMIN');
-    await createTestUser(org.id, 'creator@example.com', 'USER');
+    const creator = await createTestUser(org.id, 'creator@example.com', 'USER');
+    await grantTicketCreate(org.id, creator.id);
 
     // A plain USER cannot create a project (staffWrite route) — the org admin
     // provisions it, then the USER raises the ticket against it.
@@ -60,6 +67,18 @@ describe.skipIf(!ready)('Ticket edit lock', () => {
     // Deletion is not part of the lock: tickets are compliance records and exist
     // for no actor to delete, whatever they own.
     expect(await ticketPrisma.tickets.count({ where: { id: ticket.id } })).toBe(1);
+  });
+
+  it('refuses a member whose org role does not grant tickets.create — 403 FEATURE_DISABLED', async () => {
+    const org = await createTestOrg('No Grant Org');
+    await createTestUser(org.id, 'orgadmin@example.com', 'ORG_ADMIN');
+    await createTestUser(org.id, 'nogrant@example.com', 'USER');
+    const projectId = await createProject(await loginAs('orgadmin@example.com'));
+    const res = await request(app).post('/api/ticketing/tickets').set('Cookie', await loginAs('nogrant@example.com')).send({
+      title: 'Not allowed', description: 'x', type: 'task', priority: 'medium', projectId,
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FEATURE_DISABLED');
   });
 
   it('locks an assignee who is not the creator out of editing — 403 TICKET_EDIT_FORBIDDEN', async () => {

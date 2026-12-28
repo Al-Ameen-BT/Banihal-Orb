@@ -68,13 +68,18 @@ export function getPermission(): PushPermission {
 // Through `api`, so an expired access token is refreshed and retried like any other
 // call (plain fetch took the 401 — routine right after a deploy — as "no key"). And a
 // failure is NOT memoized: it used to pin "missing VAPID key" until a reload.
-let keyPromise: Promise<string> | null = null;
+// Cached briefly, not for the page's lifetime: a tab left open across a key
+// rotation must see the new key on its next re-sync, or it keeps a dead subscription.
+const KEY_TTL_MS = 10 * 60_000;
+let keyCache: { at: number; promise: Promise<string> } | null = null;
 export function vapidPublicKey(): Promise<string> {
-  keyPromise ??= api.get<{ publicKey?: string | null }>('/push/vapid-public-key')
+  if (keyCache && Date.now() - keyCache.at < KEY_TTL_MS) return keyCache.promise;
+  const promise = api.get<{ publicKey?: string | null }>('/push/vapid-public-key')
     .then((r) => r.data.publicKey ?? '')
     .catch(() => '')   // offline / signed out — callers degrade via their 'no-key' path
-    .then((key) => { if (!key) keyPromise = null; return key; });
-  return keyPromise;
+    .then((key) => { if (!key) keyCache = null; return key; });
+  keyCache = { at: Date.now(), promise };
+  return promise;
 }
 
 // ─── applicationServerKey conversion (base64url → Uint8Array) ────────────────
@@ -256,5 +261,36 @@ export async function syncSubscription(): Promise<{ ok: boolean; synced: boolean
     return { ok: true, synced: true };
   } catch (err) {
     return { ok: false, synced: false, message: (err as Error).message };
+  }
+}
+
+// ─── sendTestPush: one real notification to this device, with the reason if not ──
+// Re-syncs first (so a stale or unbound subscription is fixed, not misreported),
+// then asks the server to push to THIS endpoint and says where delivery stopped.
+export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
+  const sync = await syncSubscription();
+  if (!sync.synced) return { ok: false, message: sync.message ?? 'This device is not subscribed. Turn notifications on first.' };
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = reg ? await reg.pushManager.getSubscription() : null;
+  if (!sub) return { ok: false, message: 'This browser has no push subscription. Turn notifications off and on again.' };
+  try {
+    const { data } = await api.post<{ result: string; statusCode?: number | null; push?: string }>('/push/test', { endpoint: sub.endpoint });
+    switch (data.result) {
+      case 'sent':
+        return { ok: true, message: 'Sent. If nothing appeared within a few seconds, your system is hiding it: check Do Not Disturb / Focus mode and that this browser may show notifications in the OS settings.' };
+      case 'server_not_configured':
+        return { ok: false, message: `Push is off on the server (VAPID keys ${data.push === 'invalid' ? 'invalid' : 'not set'}). Ask an administrator.` };
+      case 'not_registered':
+      case 'other_session':
+        return { ok: false, message: 'The server has no live registration for this device. Reload the page and try again.' };
+      case 'expired':
+        return { ok: false, message: 'The browser’s push service says this subscription has expired. Turn notifications off and on again.' };
+      default:
+        return { ok: false, message: data.statusCode === 403 || data.statusCode === 401
+          ? 'The push service rejected the server’s key (a key mismatch). Turn notifications off and on again; if it persists, the server’s VAPID keys changed.'
+          : `The push service refused the notification (HTTP ${data.statusCode ?? 'unknown'}). Try again later.` };
+    }
+  } catch {
+    return { ok: false, message: 'Could not reach the server to send a test.' };
   }
 }

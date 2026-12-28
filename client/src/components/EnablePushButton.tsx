@@ -9,6 +9,7 @@ import {
   disablePush,
   syncSubscription,
   vapidPublicKey,
+  sendTestPush,
   type PushPermission,
 } from '@/lib/push-client';
 
@@ -22,6 +23,8 @@ export default function EnablePushButton() {
   // On = this device really holds a saved subscription. Permission alone can't say:
   // it stays 'granted' after "Turn off" (a page can't revoke it) and after a failed enable.
   const [active, setActive] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Resolve state on mount, and (Safari has no pushsubscriptionchange) keep the
   // server row fresh with an idempotent sync when permission is already granted.
@@ -66,6 +69,16 @@ export default function EnablePushButton() {
       if (!res.ok) setError(res.message ?? 'Could not disable notifications.');
     } finally {
       setBusy(false);
+    }
+  }, []);
+
+  const onTest = useCallback(async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      setTestResult(await sendTestPush());
+    } finally {
+      setTesting(false);
     }
   }, []);
 
@@ -140,11 +153,17 @@ export default function EnablePushButton() {
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
             Notifications enabled
           </div>
-          <GlowButton variant="ghost" onClick={onDisable} loading={busy} disabled={busy} className="py-1.5 px-3 text-xs">
+          <GlowButton variant="ghost" onClick={onDisable} loading={busy} disabled={busy || testing} className="py-1.5 px-3 text-xs">
             Turn off
+          </GlowButton>
+          <GlowButton variant="ghost" onClick={onTest} loading={testing} disabled={busy || testing} className="py-1.5 px-3 text-xs">
+            Send test
           </GlowButton>
         </div>
         {error && <p className="text-xs text-red-600">{error}</p>}
+        {testResult && (
+          <p role="status" className={`text-xs ${testResult.ok ? 'text-emerald-700' : 'text-red-600'}`}>{testResult.message}</p>
+        )}
       </div>
     );
   }

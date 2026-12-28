@@ -9,5 +9,6 @@ const router = Router();
 router.get('/vapid-public-key', pushController.getVapidPublicKey);
 router.post('/subscribe', pushController.subscribe);
 router.post('/unsubscribe', pushController.unsubscribe);
+router.post('/test', pushController.sendTest);
 
 export default router;

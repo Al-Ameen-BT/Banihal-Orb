@@ -23,8 +23,10 @@ type StatusFilter = 'ALL' | TicketStatus;
 type View = 'list' | 'board';
 
 function UserTicketing() {
-  const { data: projects = [] } = useTicketProjects();
-
+  // Org RBAC: raising a ticket needs tickets.create from the member's org role.
+  const canCreate = useAuth().hasFeature('tickets.create');
+  const { data: projects = [] } = useTicketProjects(canCreate);
+  const [showForm, setShowForm] = useState(false);
   const { data: mineData, isLoading, isError, error, refetch } = useQuery<{ tickets: TicketDTO[] }>({
     queryKey: ['ticketing', 'my-tickets'],
     queryFn: () => ticketingApi.listTickets({ mine: true }).then((r) => r.data as { tickets: TicketDTO[] }),
@@ -35,7 +37,6 @@ function UserTicketing() {
   // the assignment push notification.
   const searchParams = useSearchParams();
   const [detailId, setDetailId] = useState<string | null>(searchParams.get('ticket'));
-  const [showForm, setShowForm] = useState(false);
   const [view, setView] = useState<View>('list');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
@@ -79,14 +80,19 @@ function UserTicketing() {
     <div className="p-4 sm:p-8 pb-24 lg:pb-8 max-w-[1600px] mx-auto space-y-6">
       {detailId && <TicketDetail ticketId={detailId} onClose={closeDetail} />}
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Raise a ticket" width="max-w-2xl">
-        <NewTicketForm projects={projects} role="USER"
-          onCreated={() => setShowForm(false)} onCancel={() => setShowForm(false)} />
-      </Modal>
+      {canCreate && (
+        <Modal open={showForm} onClose={() => setShowForm(false)} title="Raise a ticket" width="max-w-2xl">
+          <NewTicketForm projects={projects} role="USER"
+            onCreated={() => setShowForm(false)} onCancel={() => setShowForm(false)} />
+        </Modal>
+      )}
 
       <PageHeader eyebrow="Ticketing" title="IT Support Tickets"
-        subtitle="Raise IT issues and track their progress — your support team handles them from the control system." icon={Icons.ticket({ className: 'w-6 h-6' })}
-        actions={<GlowButton onClick={() => setShowForm(true)} className="inline-flex items-center gap-1.5"><Icons.plus className="w-4 h-4" />New ticket</GlowButton>} />
+        subtitle={canCreate
+          ? 'Raise IT issues and track their progress — your support team handles them from the control system.'
+          : "Track the tickets you're part of. To raise a new issue, ask your organization admin."}
+        icon={Icons.ticket({ className: 'w-6 h-6' })}
+        actions={canCreate ? <GlowButton onClick={() => setShowForm(true)} className="inline-flex items-center gap-1.5"><Icons.plus className="w-4 h-4" />New ticket</GlowButton> : undefined} />
 
       {!isLoading && tickets.length > 0 && (
         <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
@@ -94,7 +100,7 @@ function UserTicketing() {
             { label: 'Open', value: counts.open, dot: 'bg-amber-500' },
             { label: 'In Progress', value: counts.inProgress, dot: 'bg-cyan-500' },
             { label: 'Resolved', value: counts.completed, dot: 'bg-emerald-500' },
-            { label: 'Total Raised', value: tickets.length, dot: 'bg-brand' },
+            { label: 'Total', value: tickets.length, dot: 'bg-brand' },
           ]} />
         </motion.div>
       )}
@@ -124,8 +130,8 @@ function UserTicketing() {
           </div>
         ) : tickets.length === 0 ? (
           <EmptyState icon={Icons.ticket({ className: 'w-6 h-6' })} title="No tickets yet"
-            hint="Raise your first IT support ticket and track it here."
-            action={<GlowButton onClick={() => setShowForm(true)}>Raise a ticket</GlowButton>} />
+            hint={canCreate ? 'Raise your first IT support ticket and track it here.' : 'Tickets your organization admin raises for you will appear here.'}
+            action={canCreate ? <GlowButton onClick={() => setShowForm(true)}>Raise a ticket</GlowButton> : undefined} />
         ) : filtered.length === 0 ? (
           <EmptyState icon={Icons.search({ className: 'w-6 h-6' })} title="No tickets match" hint="Try a different status filter or search term." />
         ) : view === 'board' ? (

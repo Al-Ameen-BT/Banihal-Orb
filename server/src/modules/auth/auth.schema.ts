@@ -11,14 +11,14 @@ const PasswordSchema = z
 
 export const RegisterSchema = z.object({
   name: z.string().min(2).max(80),
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   password: PasswordSchema,
   organizationName: z.string().min(2).max(100),
   contactNumber: z.string().min(7, 'Contact number is required').max(20),
 });
 
 export const LoginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
 });
 
@@ -26,7 +26,7 @@ export const LoginSchema = z.object({
 // the organization is resolved server-side from the work-email domain.
 export const RegisterUserSchema = z.object({
   name: z.string().min(2).max(80),
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   password: PasswordSchema,
 });
 
@@ -35,7 +35,7 @@ export type RegisterUserInput = z.infer<typeof RegisterUserSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
 
 export const ForgotPasswordSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: z.string().trim().toLowerCase().email('Invalid email address'),
 });
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordSchema>;
 
@@ -75,6 +75,6 @@ export const VerifyEmailSchema = z.object({
 
 
 export const ResendVerificationSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: z.string().trim().toLowerCase().email('Invalid email address'),
 });
 export type ResendVerificationInput = z.infer<typeof ResendVerificationSchema>;

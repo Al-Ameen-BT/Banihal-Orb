@@ -136,6 +136,15 @@ export const usersApi = {
   remove: (id: string) => api.delete(`/users/${id}`),
 };
 
+// Org RBAC — an org admin's own roles (ORG_ADMIN only, own org only).
+export const orgRolesApi = {
+  list: () => api.get('/org-roles'),
+  create: (data: { name: string; description?: string | null; permissions: string[]; isDefault?: boolean }) => api.post('/org-roles', data),
+  update: (id: string, data: { name?: string; permissions?: string[]; isDefault?: boolean }) => api.patch(`/org-roles/${id}`, data),
+  remove: (id: string) => api.delete(`/org-roles/${id}`),
+  assign: (userId: string, orgRoleId: string | null) => api.patch(`/org-roles/users/${userId}`, { orgRoleId }),
+};
+
 export const orgsApi = {
   getMe: () => api.get('/organizations/me'),
   updateMe: (data: unknown) => api.patch('/organizations/me', data),

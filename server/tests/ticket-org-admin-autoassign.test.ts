@@ -6,12 +6,18 @@ import { prisma } from '../src/config/database';
 import { adminTicketPrisma } from '../src/config/ticketDatabase';
 
 // Auto-assignment of organization-member tickets:
-//   - a USER-created ticket is stored UNASSIGNED with a pending:org-admin label and
+//   - a USER-created ticket (their org role must grant tickets.create) is stored UNASSIGNED with a pending:org-admin label and
 //     notifies the organization's admins ("ticket notification");
 //   - the first ORG_ADMIN to OPEN the ticket (list click or notification deep link)
 //     claims it — the lazy "auto-assign to the org admin" contract;
 //   - an escalated ticket is ASSIGNED to the first active platform ADMINISTRATOR
 //     ("Banihal Support") instead of being left for a manual claim.
+
+// Org RBAC: a member raises tickets only when their org role grants tickets.create.
+async function grantTicketCreate(orgId: string, userId: string) {
+  const role = await prisma.orgRole.create({ data: { customerId: orgId, name: `Raisers ${userId}`, permissions: ['tickets.create'] } });
+  await prisma.user.update({ where: { id: userId }, data: { orgRoleId: role.id } });
+}
 
 const ready = ticketTestDbReady();
 describe.skipIf(!ready)(`org-admin auto-assignment${ready ? '' : ` (SKIPPED: ${ticketDbSkipReason()})`}`, () => {
@@ -27,6 +33,7 @@ describe.skipIf(!ready)(`org-admin auto-assignment${ready ? '' : ` (SKIPPED: ${t
     expect(proj.status).toBe(201);
 
     const member = await createTestUser(org.id, `member-${now}@example.com`, 'USER');
+    await grantTicketCreate(org.id, member.id);
     const mc = await loginAs(member.email);
 
     const res = await request(app).post('/api/ticketing/tickets').set('Cookie', mc).send({

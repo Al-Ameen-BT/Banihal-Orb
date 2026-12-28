@@ -165,9 +165,10 @@ fi
 VAPID_RC=0
 VAPID_MSG="$(podman run --rm --env-file "$SERVER_ENV" localhost/b2b-api:latest node dist/scripts/checkVapid.js 2>&1)" || VAPID_RC=$?
 case "$VAPID_RC" in
-    0) pass "$VAPID_MSG" ;;
-    2) warn "$VAPID_MSG — generate a pair with: sudo $0 --rotate-vapid" ;;
-    *) fail "$VAPID_MSG (in $SERVER_ENV). Fix it or run with --rotate-vapid; nothing was restarted" ;;
+    # The script prints its own ✅/⚠️/❌; pass/warn/fail add theirs, so drop the script's.
+    0) pass "${VAPID_MSG#✅ }" ;;
+    2) warn "${VAPID_MSG#⚠️  } — generate a pair with: sudo $0 --rotate-vapid" ;;
+    *) fail "${VAPID_MSG#❌ } (in $SERVER_ENV). Fix it or run with --rotate-vapid; nothing was restarted" ;;
 esac
 
 # ── 7. Restart Application & Nginx Quadlets (Postgres/Redis untouched) ───────

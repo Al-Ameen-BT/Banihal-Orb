@@ -1,11 +1,13 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { prisma } from '../../config/database';
+import { prisma, customerContext } from '../../config/database';
 import { audit } from '../../lib/audit';
 import { passwordFingerprint } from '../auth/passwordReuse';
 import { chatPrisma } from '../../config/chatDatabase';
 import { deactivateUserInTicketStores } from '../ticketing/ticketing.client';
 import { permissionsFor } from '../platform-roles/platformRoles.service';
+import { orgPermissionsFor } from '../org-roles/orgRoles.service';
+import { ALL_ORG_PERMISSION_KEYS } from '../../config/orgPermissions';
 import { sendInviteEmail } from '../mail/mail.service';
 import type { UpdateMeInput, InviteUserInput, ChangeRoleInput, PaginationInput, ChangePasswordInput } from './users.schema';
 
@@ -24,6 +26,7 @@ const userSelect = {
   // `mfaEnabled || customer.mfaRequired`; every display read only the first half,
   // so a user their org already forces through MFA showed as unprotected.
   customer: { select: { mfaRequired: true } },
+  orgRoleId: true,
   // passwordHash intentionally omitted
 } as const;
 
@@ -40,8 +43,15 @@ export async function getMe(userId: string) {
   // affordance; every route is independently enforced server-side.
   const { platformRoleId, customer, ...rest } = user;
   const permissions = user.role === 'ADMINISTRATOR' ? [...(await permissionsFor(platformRoleId))] : [];
-  const disabledFeatures = user.role === 'ADMINISTRATOR' ? [] : (customer?.disabledFeatures ?? []);
-  return { ...rest, permissions, disabledFeatures };
+  // Org RBAC: what this user may actually use — their org role, intersected with the
+  // org's platform switches. disabledFeatures is its complement, kept so the client's
+  // existing hasFeature() gates (sidebar, RoleGuard) apply per user unchanged.
+  const orgPermissions = await orgPermissionsFor(userId);
+  const disabledFeatures = ALL_ORG_PERMISSION_KEYS.filter((k) => !orgPermissions.includes(k));
+  // Which of those the PLATFORM switched off for the whole org (vs. the user's org role),
+  // so the client can say who to ask.
+  const orgDisabledFeatures = user.role === 'ADMINISTRATOR' ? [] : customer.disabledFeatures;
+  return { ...rest, permissions, orgPermissions, disabledFeatures, orgDisabledFeatures };
 }
 
 /**
@@ -116,6 +126,9 @@ export async function listUsers(input: PaginationInput) {
 }
 
 export async function inviteUser(input: InviteUserInput, customerId: string, actorId: string) {
+  // The unique index is case-sensitive; older rows may be mixed-case. Unscoped: email is global.
+  const taken = await customerContext.exit(() => prisma.user.findFirst({ where: { email: { equals: input.email, mode: 'insensitive' } }, select: { id: true } }));
+  if (taken) throw Object.assign(new Error('An account with that email already exists'), { status: 409, code: 'EMAIL_TAKEN' });
   // 16 random bytes is far past anything a human types, so this is only ever
   // usable via the invitation email below — which is the whole point: before it
   // existed the password was generated, hashed and DISCARDED, leaving an account
@@ -187,7 +200,15 @@ export async function changeRole(targetUserId: string, input: ChangeRoleInput, a
     action: 'USER_ROLE_CHANGED', performedById: actorId, targetId: targetUserId, customerId: before.customerId,
     metadata: { targetEmail: before.email, previousRole: before.role, newRole: input.role },
   });
-  return updated;
+  // The role rides in the access JWT, while the client reads it fresh from /users/me.
+  // Left alone, a promoted user sees admin pages whose API calls 403 until the token
+  // expires (up to 15 min). Ending the session makes them sign in with the new role.
+  let sessionEnded = false;
+  if (before.role !== input.role) {
+    const { count } = await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });
+    sessionEnded = count > 0;
+  }
+  return { ...updated, sessionEnded };
 }
 
 export async function removeUser(targetUserId: string, requestingUserId: string) {

@@ -5,7 +5,7 @@ import crypto from 'crypto';
 // redemption/gate logic, not Postgres or SMTP. It also keeps this file runnable
 // without the seeded test database.
 const db = {
-  user: { findUnique: vi.fn(), update: vi.fn().mockResolvedValue({}) },
+  user: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn().mockResolvedValue({}) },
   emailVerificationToken: {
     findUnique: vi.fn(), findFirst: vi.fn(),
     create: vi.fn().mockResolvedValue({}), deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -91,26 +91,26 @@ describe('verifyEmail', () => {
 
 describe('resendEmailVerification', () => {
   it('says nothing and sends nothing for an unknown address (no enumeration)', async () => {
-    db.user.findUnique.mockResolvedValue(null);
+    db.user.findFirst.mockResolvedValue(null);
     await expect(auth.resendEmailVerification('ghost@b.com')).resolves.toBeUndefined();
     expect(sendVerificationEmail).not.toHaveBeenCalled();
   });
 
   it('sends nothing for an already-verified address', async () => {
-    db.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: new Date() });
+    db.user.findFirst.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: new Date() });
     await auth.resendEmailVerification('a@b.com');
     expect(sendVerificationEmail).not.toHaveBeenCalled();
   });
 
   it('enforces the cooldown so the endpoint cannot mail-bomb an address', async () => {
-    db.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: null });
+    db.user.findFirst.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: null });
     db.emailVerificationToken.findFirst.mockResolvedValue({ lastSentAt: new Date() });
     await expect(auth.resendEmailVerification('a@b.com')).rejects.toMatchObject({ status: 429 });
     expect(sendVerificationEmail).not.toHaveBeenCalled();
   });
 
   it('sends once the cooldown has elapsed', async () => {
-    db.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: null });
+    db.user.findFirst.mockResolvedValue({ id: 'u1', email: 'a@b.com', emailVerifiedAt: null });
     db.emailVerificationToken.findFirst.mockResolvedValue({
       lastSentAt: new Date(Date.now() - (auth.VERIFICATION_RESEND_COOLDOWN_SECONDS + 1) * 1000),
     });
@@ -133,19 +133,19 @@ describe('initiateLogin — verification gate', () => {
   });
 
   it('blocks an unverified account even with the right password', async () => {
-    db.user.findUnique.mockResolvedValue(await user(null));
+    db.user.findFirst.mockResolvedValue(await user(null));
     await expect(auth.initiateLogin({ email: 'a@b.com', password: 'pw' } as never))
       .rejects.toMatchObject({ status: 403, code: 'EMAIL_NOT_VERIFIED' });
   });
 
   it('reports bad credentials — not EMAIL_NOT_VERIFIED — on a wrong password, so it cannot enumerate accounts', async () => {
-    db.user.findUnique.mockResolvedValue(await user(null));
+    db.user.findFirst.mockResolvedValue(await user(null));
     await expect(auth.initiateLogin({ email: 'a@b.com', password: 'WRONG' } as never))
       .rejects.not.toMatchObject({ code: 'EMAIL_NOT_VERIFIED' });
   });
 
   it('lets a verified account through', async () => {
-    db.user.findUnique.mockResolvedValue(await user(new Date()));
+    db.user.findFirst.mockResolvedValue(await user(new Date()));
     await expect(auth.initiateLogin({ email: 'a@b.com', password: 'pw' } as never))
       .resolves.toMatchObject({ mfaRequired: false });
     expect(db.pushSubscription.deleteMany).toHaveBeenCalled(); // a new session drops old devices

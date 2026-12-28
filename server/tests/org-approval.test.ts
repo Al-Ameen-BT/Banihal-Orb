@@ -246,27 +246,27 @@ describe('the gate — a pending org cannot get in', () => {
   });
 
   it('blocks login for an org awaiting approval, even with the right password', async () => {
-    db.user.findUnique.mockResolvedValue(await pendingUser(false));
+    db.user.findFirst.mockResolvedValue(await pendingUser(false));
     await expect(auth.initiateLogin({ email: 'a@acme.com', password: 'pw' } as never))
       .rejects.toMatchObject({ status: 403, code: 'ORG_NOT_APPROVED' });
   });
 
   it('lets an approved org through', async () => {
-    db.user.findUnique.mockResolvedValue(await pendingUser(true));
+    db.user.findFirst.mockResolvedValue(await pendingUser(true));
     await expect(auth.initiateLogin({ email: 'a@acme.com', password: 'pw' } as never))
       .resolves.toMatchObject({ mfaRequired: false });
   });
 
   it('answers a wrong password with bad credentials, not ORG_NOT_APPROVED', async () => {
     // Otherwise login becomes an oracle for which organizations are pending.
-    db.user.findUnique.mockResolvedValue(await pendingUser(false));
+    db.user.findFirst.mockResolvedValue(await pendingUser(false));
     await expect(auth.initiateLogin({ email: 'a@acme.com', password: 'WRONG' } as never))
       .rejects.not.toMatchObject({ code: 'ORG_NOT_APPROVED' });
   });
 
   it('blocks a new member joining a pending org', async () => {
     db.customer.findUnique.mockResolvedValue(null);
-    db.user.findUnique.mockResolvedValue(null);
+    db.user.findFirst.mockResolvedValue(null);
     (db as unknown as { customer: { findFirst: ReturnType<typeof vi.fn> } }).customer.findFirst =
       vi.fn().mockResolvedValue({ id: 'c1', suspended: false, approved: false });
 

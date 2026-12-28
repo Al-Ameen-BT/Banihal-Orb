@@ -598,7 +598,12 @@ export async function updateUser(targetUserId: string, adminUserId: string, inpu
     },
   });
 
-  return prisma.user.update({ where: { id: targetUserId }, data: input, select: userSelect });
+  const updated = await prisma.user.update({ where: { id: targetUserId }, data: input, select: userSelect });
+  // Same as users.changeRole: the old role lives on in the access JWT, so end the session.
+  if (input.role && input.role !== target.role) {
+    await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });
+  }
+  return updated;
 }
 
 export async function removeUser(targetUserId: string, adminUserId: string) {
@@ -902,7 +907,7 @@ export async function inviteStaff(input: InviteStaffInput, administratorId: stri
 
   await assertRoleAssignable(input.platformRoleId, actorPermissions);
 
-  const existing = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
+  const existing = await prisma.user.findFirst({ where: { email: { equals: input.email, mode: 'insensitive' } }, select: { id: true } });
   if (existing) throw Object.assign(new Error('An account with that email already exists'), { status: 409, code: 'EMAIL_TAKEN' });
 
   // Staff join the inviting administrator's own organization — the provider org.

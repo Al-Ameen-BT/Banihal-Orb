@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import * as ticketingController from './ticketing.controller';
 import { can, requireRole, requirePermission, requirePermissionIfPlatform, requirePermissionAny } from '../../middleware/rbac.middleware';
 import { runWithTicketDb } from '../../config/ticketDatabase';
+import { requireOrgFeature } from '../../middleware/feature.middleware';
 import { upload } from './uploads';
 
 const router = Router();
@@ -38,9 +39,11 @@ router.use(scopeStore);
 // custom platform role with no ticketing keys still reached every route below.
 router.use(requirePermissionIfPlatform('tickets.view'));
 
-// All authenticated users: raise + view tickets, see projects + the assignee pool.
+// All authenticated users: view tickets, see projects + the assignee pool.
+// Raising one is an org permission (org RBAC): ORG_ADMIN always, a USER only when
+// their org role grants tickets.create (off by default). Platform staff bypass it.
 router.get('/tickets', ticketingController.listTickets);
-router.post('/tickets', ticketingController.createTicket);
+router.post('/tickets', requireOrgFeature('tickets.create'), ticketingController.createTicket);
 router.get('/tickets/:id', ticketingController.getTicket);
 router.get('/projects', ticketingController.listProjects);
 router.get('/assignees', ticketingController.listAssignees);
