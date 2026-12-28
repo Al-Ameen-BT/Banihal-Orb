@@ -43,7 +43,7 @@
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.5.0",
-    "nodemailer": "^11.1.0",
+    "nodemailer": "^11.2.0",
     "pg": "^8.23.1",
     "rate-limit-redis": "^4.3.1",
     "web-push": "^4.0.0",
