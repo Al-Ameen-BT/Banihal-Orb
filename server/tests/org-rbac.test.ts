@@ -2,17 +2,19 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const userFindFirst = vi.fn();
 const roleFindFirst = vi.fn();
+const roleDelete = vi.fn();
 const userUpdate = vi.fn(async ({ data }) => ({ id: 'u2', orgRoleId: data.orgRoleId }));
 vi.mock('../src/config/database', () => ({
   customerContext: { exit: (fn: () => unknown) => fn() },
   prisma: {
     user: { findFirst: (...a: unknown[]) => userFindFirst(...a), update: (...a: unknown[]) => userUpdate(...a) },
-    orgRole: { findFirst: (...a: unknown[]) => roleFindFirst(...a) },
+    orgRole: { findFirst: (...a: unknown[]) => roleFindFirst(...a), update: vi.fn(), delete: (...a: unknown[]) => roleDelete(...a) },
+    $transaction: vi.fn(),
   },
 }));
 vi.mock('../src/lib/audit', () => ({ audit: vi.fn() }));
 
-const { resolveOrgPermissions, assignRole } = await import('../src/modules/org-roles/orgRoles.service');
+const { resolveOrgPermissions, assignRole, updateRole, deleteRole } = await import('../src/modules/org-roles/orgRoles.service');
 const { CreateOrgRoleSchema } = await import('../src/modules/org-roles/orgRoles.schema');
 
 const none = { rolePermissions: null, defaultPermissions: null, disabledFeatures: [] as string[] };
@@ -77,5 +79,18 @@ describe('CreateOrgRoleSchema', () => {
   });
   it('de-duplicates keys and trims the name', () => {
     expect(CreateOrgRoleSchema.parse({ name: '  Helpdesk ', permissions: ['chat', 'chat'] })).toMatchObject({ name: 'Helpdesk', permissions: ['chat'] });
+  });
+});
+
+describe('a role is only reachable through its own org', () => {
+  beforeEach(() => { roleFindFirst.mockReset().mockResolvedValue(null); roleDelete.mockReset(); });
+
+  it("refuses to edit another org's role", async () => {
+    await expect(updateRole('org-a', 'role-of-org-b', 'staff', { permissions: ['chat'] })).rejects.toMatchObject({ status: 404 });
+    expect(roleFindFirst.mock.calls[0]![0].where).toEqual({ id: 'role-of-org-b', customerId: 'org-a' });
+  });
+  it("refuses to delete another org's role", async () => {
+    await expect(deleteRole('org-a', 'role-of-org-b', 'staff')).rejects.toMatchObject({ status: 404 });
+    expect(roleDelete).not.toHaveBeenCalled();
   });
 });
