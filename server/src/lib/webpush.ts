@@ -60,7 +60,9 @@ export async function sendToSubscription(sub: Deliverable, payload: PushPayload)
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       JSON.stringify(payload),
-      { TTL: 60 },
+      // TTL 60s dropped every push for a device that was asleep, offline or had the
+      // browser closed for a minute. A day covers that; `tag` collapses repeats.
+      { TTL: 24 * 60 * 60, urgency: 'high' },
     );
     // Best-effort freshness bump; never fail the send because this update failed.
     await prisma.pushSubscription
@@ -98,14 +100,23 @@ export async function sendToUser({ userId, tenantId, payload }: SendToUserArgs):
   ensureVapid();
   let subs = await prisma.pushSubscription.findMany({ where: { userId, tenantId } });
 
-  // A saved device is not a signed-in user: sessions expire without any logout.
-  // Rows are kept, not deleted — token rotation leaves a momentary gap.
+  // A saved device is not a signed-in user. Each subscription is bound to the session
+  // that registered it, and only a device whose OWN session is still live gets the
+  // push: with one session per user, a PC signed out (or replaced by a sign-in
+  // elsewhere) must stop receiving the moment its session ends, not when the user's
+  // last session does. Same gates as auth.middleware: session row exists and is
+  // unexpired, organization not suspended and still approved.
+  // Rows are kept, not deleted — token rotation leaves a momentary gap, and the
+  // device's next sign-in rebinds its row to the new session (push.controller).
   if (subs.length) {
-    const live = await prisma.refreshToken.findFirst({
-      where: { userId, expiresAt: { gt: new Date() }, user: { customer: { suspended: false } } },
-      select: { id: true },
+    const live = await prisma.refreshToken.findMany({
+      where: { userId, expiresAt: { gt: new Date() }, user: { customer: { suspended: false, approved: true } } },
+      select: { sessionId: true },
     });
-    if (!live) subs = [];
+    const liveSessions = new Set(live.map((s) => s.sessionId));
+    // A row from before session binding (sessionId null) keeps the old per-user rule
+    // until the device's next page load rebinds it.
+    subs = subs.filter((s) => (s.sessionId ? liveSessions.has(s.sessionId) : liveSessions.size > 0));
   }
 
   const settled = await Promise.allSettled(subs.map((s) => sendToSubscription(s, payload)));

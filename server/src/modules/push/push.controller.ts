@@ -31,6 +31,7 @@ export async function subscribe(req: Request, res: Response, next: NextFunction)
     }
     const userId = req.user.userId;
     const tenantId = req.user.customerId; // the app's tenant key
+    const sessionId = req.user.sessionId ?? null; // pushes stop when this sign-in ends
     const userAgent = input.userAgent ?? (typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 512) : undefined);
 
     await prisma.pushSubscription.upsert({
@@ -41,6 +42,7 @@ export async function subscribe(req: Request, res: Response, next: NextFunction)
         auth: input.keys.auth,
         userId,
         tenantId,
+        sessionId,
         userAgent: userAgent ?? null,
       },
       update: {
@@ -50,6 +52,7 @@ export async function subscribe(req: Request, res: Response, next: NextFunction)
         auth: input.keys.auth,
         userId,
         tenantId,
+        sessionId, // a re-sync after a new sign-in moves the device to that session
         userAgent: userAgent ?? null,
         lastUsedAt: new Date(),
       },

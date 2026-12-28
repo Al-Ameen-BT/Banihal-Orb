@@ -12,9 +12,9 @@ vi.mock('web-push', () => ({
 const findMany = vi.fn();
 const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
 const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-const liveSession = vi.fn().mockResolvedValue({ id: 'rt1' });
+const liveSessions = vi.fn().mockResolvedValue([{ sessionId: 's1' }]);
 vi.mock('../src/config/database', () => ({
-  prisma: { refreshToken: { findFirst: (...a: unknown[]) => liveSession(...a) }, pushSubscription: { findMany: (...a: unknown[]) => findMany(...a), deleteMany: (...a: unknown[]) => deleteMany(...a), updateMany: (...a: unknown[]) => updateMany(...a) } },
+  prisma: { refreshToken: { findMany: (...a: unknown[]) => liveSessions(...a) }, pushSubscription: { findMany: (...a: unknown[]) => findMany(...a), deleteMany: (...a: unknown[]) => deleteMany(...a), updateMany: (...a: unknown[]) => updateMany(...a) } },
 }));
 
 // ensureVapid() throws unless both halves are set, so these must land before
@@ -24,7 +24,7 @@ process.env['VAPID_PRIVATE_KEY'] ||= 'test-private-key';
 
 const { sendToUser, isPushConfigured } = await import('../src/lib/webpush');
 
-const sub = (endpoint: string) => ({ endpoint, p256dh: 'p', auth: 'a' });
+const sub = (endpoint: string, sessionId: string | null = 's1') => ({ endpoint, p256dh: 'p', auth: 'a', sessionId });
 const send = () => sendToUser({ userId: 'u1', tenantId: 't1', payload: { title: 'x' } });
 
 // A push service reports a dead subscription with 404/410; web-push surfaces
@@ -44,12 +44,35 @@ describe('web push delivery', () => {
 
   it('sends nothing to a signed-out or expired user, and keeps the row', async () => {
     findMany.mockResolvedValue([sub('https://push.example/stale')]);
-    liveSession.mockResolvedValueOnce(null);
+    liveSessions.mockResolvedValueOnce([]);
 
     expect(await send()).toMatchObject({ total: 0, sent: 0 });
     expect(sendNotification).not.toHaveBeenCalled();
     expect(deleteMany).not.toHaveBeenCalled();
-    expect(liveSession.mock.calls[0]![0].where.expiresAt.gt).toBeInstanceOf(Date);
+    const where = liveSessions.mock.calls[0]![0].where;
+    expect(where.expiresAt.gt).toBeInstanceOf(Date);
+    expect(where.user.customer).toEqual({ suspended: false, approved: true });
+  });
+
+  it("pushes only to devices whose OWN session is live, not every device of a signed-in user", async () => {
+    // PC signed in as s-old, then the user signed in on a phone (s-new): one session per user.
+    findMany.mockResolvedValue([sub('https://push.example/pc', 's-old'), sub('https://push.example/phone', 's-new')]);
+    liveSessions.mockResolvedValueOnce([{ sessionId: 's-new' }]);
+    sendNotification.mockResolvedValue(undefined);
+
+    expect(await send()).toMatchObject({ total: 1, sent: 1 });
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+    expect(sendNotification.mock.calls[0]![0].endpoint).toBe('https://push.example/phone');
+    expect(deleteMany).not.toHaveBeenCalled(); // kept: the PC's next sign-in rebinds it
+  });
+
+  it('a row from before session binding follows the old per-user rule', async () => {
+    findMany.mockResolvedValue([sub('https://push.example/legacy', null)]);
+    sendNotification.mockResolvedValue(undefined);
+    liveSessions.mockResolvedValueOnce([{ sessionId: 'anything' }]);
+    expect(await send()).toMatchObject({ total: 1, sent: 1 });
+    liveSessions.mockResolvedValueOnce([]);
+    expect(await send()).toMatchObject({ total: 0 });
   });
 
   it('retires the subscription when the push service says the endpoint is gone (410)', async () => {

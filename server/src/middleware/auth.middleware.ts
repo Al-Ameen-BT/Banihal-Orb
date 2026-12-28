@@ -112,6 +112,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     role: payload.role,
     platformRoleId,
     permissions,
+    sessionId: payload.sid,
     ...(payload.imp ? { impersonatedBy: payload.imp } : {}),
   };
   next();

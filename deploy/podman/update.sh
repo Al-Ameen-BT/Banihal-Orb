@@ -2,7 +2,7 @@
 # ============================================================================
 # update.sh — zero-data-loss production update for BanihalOrb Podman Quadlets.
 #
-#   sudo ./deploy/podman/update.sh [--pull] [--skip-backup] [--tag <sha>]
+#   sudo ./deploy/podman/update.sh [--pull] [--skip-backup] [--tag <sha>] [--rotate-vapid]
 #   (--tag names the image build; CI passes the commit sha. Default: git HEAD.)
 #
 # Workflow:
@@ -15,15 +15,15 @@
 #   4. Test the new nginx config in a throwaway container (stop here if invalid), then
 #      update Quadlet units + nginx config (`install.sh` + `systemctl daemon-reload`)
 #   5. Build new `b2b-api` / `b2b-web` images & apply idempotent DB migrations (`build.sh`)
-#   6. Rotate JWT_ACCESS_SECRET, IMPERSONATION_SECRET and the VAPID key pair in /etc/b2b/server.env
+#   6. Rotate JWT_ACCESS_SECRET, IMPERSONATION_SECRET (+ the VAPID pair only with --rotate-vapid) in /etc/b2b/server.env
 #        (old values are in the phase-2 backup). Users stay signed in: refresh tokens are DB rows.
 #   7. Open a maintenance window (users see the maintenance page; see maintenance.sh).
 #      nginx is RELOADED in place (no restart, no dropped connections); only when its
 #      Quadlet unit changed is the b2b-nginx POD restarted. Then restart `b2b-api` and
 #      `b2b-web` without touching Postgres/Redis. nginx never depends on the app being up.
 #   8. Verify container healthchecks and live application endpoints (/health, /login, /manifest.webmanifest),
-#      through the maintenance bypass, drop push subscriptions made with the old VAPID key
-#      (browsers resubscribe on next visit), then close the window. A failed update leaves it open.
+#      through the maintenance bypass (after --rotate-vapid: drop subscriptions made with the old
+#      VAPID key; browsers resubscribe on next visit), then close the window. Failure leaves it open.
 # ============================================================================
 set -euo pipefail
 
@@ -35,10 +35,12 @@ fi
 DO_PULL=0
 SKIP_BACKUP=0
 TAG=""
+ROTATE_VAPID=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --pull)        DO_PULL=1 ;;
         --skip-backup) SKIP_BACKUP=1 ;;
+        --rotate-vapid) ROTATE_VAPID=1 ;;
         --tag)         shift; TAG="${1:-}"; [ -n "$TAG" ] || { echo "❌ --tag needs a value"; exit 1; } ;;
         -h|--help)
             sed -n '2,27p' "${BASH_SOURCE[0]}"
@@ -128,7 +130,7 @@ log "🏗️  Phase 5/7 — building images and applying idempotent DB migration
 "$ROOT/deploy/podman/build.sh" ${TAG:+"$TAG"}
 
 # ── 6. Rotate session-signing and Web Push keys ──────────────────────────────
-log "🔑 Phase 6/7 — rotating JWT, impersonation and VAPID keys"
+log "🔑 Phase 6/7 — rotating JWT and impersonation keys$([ "$ROTATE_VAPID" -eq 1 ] && echo ' + VAPID pair')"
 # shellcheck source=build.sh
 source "$ROOT/deploy/podman/build.sh"   # helpers only: env_get, env_set, gen32
 SERVER_ENV=/etc/b2b/server.env
@@ -137,19 +139,25 @@ SERVER_ENV=/etc/b2b/server.env
 for k in SLACK_TOKEN_SECRET PASSWORD_PEPPER WEBHOOK_HMAC_SECRET ORB_TOKEN_SECRET; do
     [ -n "$(env_get "$SERVER_ENV" "$k")" ] || fail "$k is empty in $SERVER_ENV; set it before rotating JWT_ACCESS_SECRET"
 done
-VAPID_OUT="$(podman run --rm localhost/b2b-api:latest \
-    node -e 'const k=require("web-push").generateVAPIDKeys();console.log(k.publicKey,k.privateKey)')"
-read -r VAPID_PUB VAPID_PRIV <<<"$VAPID_OUT"
-[ -n "$VAPID_PUB" ] && [ -n "$VAPID_PRIV" ] || fail "VAPID key generation produced nothing"
 env_set "$SERVER_ENV" JWT_ACCESS_SECRET    "$(gen32)"
 env_set "$SERVER_ENV" IMPERSONATION_SECRET "$(gen32)"
-env_set "$SERVER_ENV" VAPID_PUBLIC_KEY     "$VAPID_PUB"
-env_set "$SERVER_ENV" VAPID_PRIVATE_KEY    "$VAPID_PRIV"
-unset VAPID_OUT VAPID_PRIV
-PGUSER_B2B="$(env_get /etc/b2b/postgres.env POSTGRES_USER)"
-# DB clock, so the cutoff below doesn't depend on host/DB clock skew.
-ROTATED_AT="$(podman exec b2b-postgres psql -U "${PGUSER_B2B:-postgres}" -d b2b -tAc 'SELECT now()')"
-pass "Rotated JWT_ACCESS_SECRET, IMPERSONATION_SECRET, VAPID key pair (values not shown)"
+pass "Rotated JWT_ACCESS_SECRET, IMPERSONATION_SECRET (values not shown)"
+# VAPID is NOT rotated by default: a new pair invalidates every push subscription,
+# and a browser only resubscribes when its user next opens the app. Rotated on every
+# deploy, push was dead for anyone who hadn't visited since. Rotate on a suspected leak.
+if [ "$ROTATE_VAPID" -eq 1 ]; then
+    VAPID_OUT="$(podman run --rm localhost/b2b-api:latest \
+        node -e 'const k=require("web-push").generateVAPIDKeys();console.log(k.publicKey,k.privateKey)')"
+    read -r VAPID_PUB VAPID_PRIV <<<"$VAPID_OUT"
+    [ -n "$VAPID_PUB" ] && [ -n "$VAPID_PRIV" ] || fail "VAPID key generation produced nothing"
+    env_set "$SERVER_ENV" VAPID_PUBLIC_KEY     "$VAPID_PUB"
+    env_set "$SERVER_ENV" VAPID_PRIVATE_KEY    "$VAPID_PRIV"
+    unset VAPID_OUT VAPID_PRIV
+    PGUSER_B2B="$(env_get /etc/b2b/postgres.env POSTGRES_USER)"
+    # DB clock, so the cutoff below doesn't depend on host/DB clock skew.
+    ROTATED_AT="$(podman exec b2b-postgres psql -U "${PGUSER_B2B:-postgres}" -d b2b -tAc 'SELECT now()')"
+    pass "Rotated the VAPID key pair (values not shown)"
+fi
 
 # ── 7. Restart Application & Nginx Quadlets (Postgres/Redis untouched) ───────
 log "🔄 Phase 7/7 — maintenance window + restarting application & nginx Quadlets (databases stay online)"
@@ -237,10 +245,12 @@ echo "  🩺 Health payload: $HEALTH_JSON"
 
 # Subscriptions not re-sent since the rotation are bound to the old VAPID key and
 # can never deliver; the upsert refreshes lastUsedAt, so resubscribed ones survive.
-DROPPED="$(podman exec b2b-postgres psql -U "${PGUSER_B2B:-postgres}" -d b2b -v ON_ERROR_STOP=1 -tAc \
-    "WITH d AS (DELETE FROM \"PushSubscription\" WHERE \"lastUsedAt\" < '$ROTATED_AT'::timestamptz RETURNING 1) SELECT count(*) FROM d")" \
-    || { warn "Could not clear old push subscriptions; pushes to them will fail until the browser reopens the app"; DROPPED="?"; }
-pass "Dropped $DROPPED push subscription(s) made with the old VAPID key"
+if [ "$ROTATE_VAPID" -eq 1 ]; then
+    DROPPED="$(podman exec b2b-postgres psql -U "${PGUSER_B2B:-postgres}" -d b2b -v ON_ERROR_STOP=1 -tAc \
+        "WITH d AS (DELETE FROM \"PushSubscription\" WHERE \"lastUsedAt\" < '$ROTATED_AT'::timestamptz RETURNING 1) SELECT count(*) FROM d")" \
+        || { warn "Could not clear old push subscriptions; pushes to them will fail until the browser reopens the app"; DROPPED="?"; }
+    pass "Dropped $DROPPED push subscription(s) made with the old VAPID key"
+fi
 
 if [ "$MAINT_OPENED" -eq 1 ]; then
     trap - EXIT
@@ -259,6 +269,6 @@ cat <<EOF
        sudo podman tag localhost/b2b-api:${ROLLBACK_TAG} localhost/b2b-api:latest
        sudo podman tag localhost/b2b-web:${ROLLBACK_TAG} localhost/b2b-web:latest
        sudo systemctl restart b2b-api b2b-web
-   • Keys rotated    : JWT_ACCESS_SECRET, IMPERSONATION_SECRET, VAPID pair
+   • Keys rotated    : JWT_ACCESS_SECRET, IMPERSONATION_SECRET$([ "$ROTATE_VAPID" -eq 1 ] && echo ', VAPID pair')
                        (rollback images work with the new keys; old values are in the backup's env copy)
 EOF

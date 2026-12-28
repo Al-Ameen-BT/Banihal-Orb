@@ -167,8 +167,34 @@ export async function notifyTicketStatusChanged({
       description: ticket.description,
       ticketId: ticket.id,
       latestComment: await latestComment(ticket.id),
-    }).catch(() => {});
+    }).catch(logContactMailFailure(ticket.ticketNumber));
   }
+}
+
+// A swallowed failure here left "the contact got nothing" with no trace in the logs.
+export const logContactMailFailure = (ticketNumber: string) => (err: unknown): void =>
+  console.error(`⚠️  Optional-contact mail for ${ticketNumber} failed:`, err instanceof Error ? err.message : err);
+
+/**
+ * The optional contact hears about the ticket when it is raised, not first at its
+ * first status change (which may be days later, or never for a quick fix).
+ * Only for tickets created through createTicket: the platform's escalated copy is
+ * written directly (escalation.ts), so the contact is never mailed twice.
+ */
+export function mailOptionalContactOnCreate(ticket: TicketDTO): void {
+  if (!ticket.optionalContactEmail) return;
+  void sendTicketEmail(ticket.optionalContactEmail, {
+    subject: `[${ticket.ticketNumber}] Ticket received`,
+    intro: `Ticket ${ticket.ticketNumber} has been raised and you were added as its contact. You will get an email each time its status changes.`,
+    rows: [
+      ['Ticket', ticket.ticketNumber],
+      ['Title', ticket.title],
+      ['Priority', PRIORITY_LABEL[ticket.priority] ?? ticket.priority],
+      ['Status', formatStatusLabel(ticket.status)],
+    ],
+    description: ticket.description,
+    ticketId: ticket.id,
+  }).catch(logContactMailFailure(ticket.ticketNumber));
 }
 
 export function notifyTicketStatusChangedInBackground(args: StatusChangeNotification): void {

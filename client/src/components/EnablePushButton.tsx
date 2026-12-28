@@ -9,6 +9,7 @@ import {
   disablePush,
   syncSubscription,
   vapidPublicKey,
+  isPushOptedOut,
   type PushPermission,
 } from '@/lib/push-client';
 
@@ -19,11 +20,14 @@ export default function EnablePushButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false); // avoids SSR/first-paint flicker
+  // Permission stays 'granted' after "Turn off" (a page can't revoke it), so on/off is this.
+  const [optedOut, setOptedOut] = useState(false);
 
   // Resolve state on mount, and (Safari has no pushsubscriptionchange) keep the
   // server row fresh with an idempotent sync when permission is already granted.
   useEffect(() => {
     setPermission(getPermission());
+    setOptedOut(isPushOptedOut());
     setReady(true);
     if (!isPushSupported()) return;
     // Warm the memoized key fetch now, so the click handler below doesn't spend
@@ -39,6 +43,7 @@ export default function EnablePushButton() {
       // Permission is requested inside this user-gesture handler (via enablePush).
       const res = await enablePush();
       setPermission(getPermission());
+      if (res.ok) setOptedOut(false);
       if (!res.ok) {
         if (res.reason === 'denied') setError('Notifications are blocked. Enable them in your browser settings.');
         else if (res.reason === 'no-key') setError('Push is not configured (missing VAPID key).');
@@ -55,8 +60,9 @@ export default function EnablePushButton() {
     setError('');
     setBusy(true);
     try {
-      const res = await disablePush();
+      const res = await disablePush(true);
       setPermission(getPermission());
+      setOptedOut(true);
       if (!res.ok) setError(res.message ?? 'Could not disable notifications.');
     } finally {
       setBusy(false);
@@ -103,6 +109,24 @@ export default function EnablePushButton() {
           You’ve blocked notifications for this site. Re-enable them in your browser’s
           site settings, then reload.
         </p>
+      </div>
+    );
+  }
+
+  // ── State: granted, but turned off on this device ──
+  if (permission === 'granted' && optedOut) {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-500">
+            <span className="inline-block w-2 h-2 rounded-full bg-slate-400" />
+            Notifications off
+          </div>
+          <GlowButton variant="ghost" onClick={onEnable} loading={busy} disabled={busy} className="py-1.5 px-3 text-xs">
+            Turn on
+          </GlowButton>
+        </div>
+        {error && <p className="text-xs text-red-600">{error}</p>}
       </div>
     );
   }

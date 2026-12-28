@@ -13,6 +13,17 @@ const IDB_NAME = 'webpush';
 const IDB_STORE = 'kv';
 const KEY_APP_SERVER_KEY = 'applicationServerKey';
 
+// A page cannot revoke the browser's notification permission, so "Turn off" is
+// remembered per device here. Without it the permission stayed 'granted' and the
+// next page load's syncSubscription silently subscribed the device again.
+const OPT_OUT = 'push-opted-out';
+export function isPushOptedOut(): boolean {
+  try { return localStorage.getItem(OPT_OUT) === '1'; } catch { return false; }
+}
+function setPushOptedOut(on: boolean): void {
+  try { if (on) localStorage.setItem(OPT_OUT, '1'); else localStorage.removeItem(OPT_OUT); } catch { /* storage blocked: best effort */ }
+}
+
 // ─── Feature detection ───────────────────────────────────────────────────────
 // Service workers are gated on a secure context: browsers expose them over
 // https:// and on localhost/127.0.0.1 ONLY. Reached over plain http:// on a LAN
@@ -189,6 +200,7 @@ export async function enablePush(): Promise<EnableResult> {
 
     await idbSet(KEY_APP_SERVER_KEY, key); // let the SW recover it later
     await postSubscription(sub);
+    setPushOptedOut(false);
     return { ok: true };
   } catch (err) {
     return { ok: false, reason: 'error', message: (err as Error).message };
@@ -196,7 +208,10 @@ export async function enablePush(): Promise<EnableResult> {
 }
 
 // ─── disablePush: unsubscribe locally + remove the server row ────────────────
-export async function disablePush(): Promise<{ ok: boolean; message?: string }> {
+// optOut: the user turned notifications off (remembered so nothing re-enables them).
+// Logout passes nothing: signing out stops pushes, and the next sign-in resumes them.
+export async function disablePush(optOut = false): Promise<{ ok: boolean; message?: string }> {
+  if (optOut) setPushOptedOut(true); // first, so a failure below still can't be re-synced
   if (!isPushSupported()) return { ok: true };
   try {
     const reg = await navigator.serviceWorker.getRegistration();
@@ -225,6 +240,7 @@ export async function disablePush(): Promise<{ ok: boolean; message?: string }> 
 export async function syncSubscription(): Promise<{ ok: boolean; synced: boolean; message?: string }> {
   if (!isPushSupported()) return { ok: true, synced: false };
   if (Notification.permission !== 'granted') return { ok: true, synced: false };
+  if (isPushOptedOut()) return { ok: true, synced: false };
 
   try {
     const key = await vapidPublicKey();

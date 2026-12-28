@@ -226,6 +226,9 @@ model PushSubscription {
   auth       String
   userId     String
   tenantId   String
+  /// RefreshToken.sessionId of the sign-in that registered this device; pushes go
+  /// only while that session is live. Null on rows from before session binding.
+  sessionId  String?
   userAgent  String?
   createdAt  DateTime @default(now())
   lastUsedAt DateTime @default(now())
