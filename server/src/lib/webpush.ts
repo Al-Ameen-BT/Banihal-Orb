@@ -1,3 +1,4 @@
+import { checkVapidKeys, type VapidCheck } from './vapidKeys';
 import webpush from 'web-push';
 import type { PushSubscription as PushSubscriptionRow } from '@prisma/client';
 import { prisma } from '../config/database';
@@ -37,8 +38,17 @@ export class PushNotConfiguredError extends Error {
 }
 
 // True when VAPID keys are present, so callers can degrade instead of throwing.
+// The env never changes at runtime, so the pair is checked once. 'invalid' counts as
+// NOT configured: handing browsers a public key the server can't sign for would
+// create subscriptions that look live and never receive.
+let vapidCheck: VapidCheck | null = null;
+export function vapidStatus(): VapidCheck {
+  return (vapidCheck ??= checkVapidKeys(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY));
+}
+
+// True when a valid VAPID pair is present, so callers can degrade instead of throwing.
 export function isPushConfigured(): boolean {
-  return Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+  return vapidStatus().status === 'ok';
 }
 
 // setVapidDetails is idempotent but we only want to call it once, after verifying
@@ -46,7 +56,7 @@ export function isPushConfigured(): boolean {
 let vapidReady = false;
 function ensureVapid(): void {
   if (vapidReady) return;
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) throw new PushNotConfiguredError();
+  if (!isPushConfigured() || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) throw new PushNotConfiguredError();
   // NOTE: never log the arguments below — the second/third are the VAPID keys.
   webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
   vapidReady = true;

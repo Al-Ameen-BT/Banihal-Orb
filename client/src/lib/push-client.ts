@@ -2,10 +2,10 @@
 // component. Degrades gracefully on browsers without Push/ServiceWorker (e.g.
 // Safari < 16.1) — every entry point feature-detects and never throws on those.
 
+import api from '@/lib/api';
+
 const SW_URL = '/sw.js';
-const SUBSCRIBE_URL = '/api/push/subscribe';   // same-origin; Next rewrite → API
 const UNSUBSCRIBE_URL = '/api/push/unsubscribe';
-const KEY_URL = '/api/push/vapid-public-key';
 
 // Persist the applicationServerKey so the service worker can recover it during a
 // pushsubscriptionchange (kept in sync with sw.js: same DB/store/key).
@@ -64,12 +64,16 @@ export function getPermission(): PushPermission {
 // detect it. A web image built without the build arg (or one predating a key
 // rotation) served an empty string, so push failed as "not configured" on a
 // server that was configured. One source of truth, resolved per page load.
+//
+// Through `api`, so an expired access token is refreshed and retried like any other
+// call (plain fetch took the 401 — routine right after a deploy — as "no key"). And a
+// failure is NOT memoized: it used to pin "missing VAPID key" until a reload.
 let keyPromise: Promise<string> | null = null;
 export function vapidPublicKey(): Promise<string> {
-  keyPromise ??= fetch(KEY_URL, { credentials: 'include' })
-    .then((r) => (r.ok ? r.json() : { publicKey: null }))
-    .then((j: { publicKey?: string | null }) => j.publicKey ?? '')
-    .catch(() => '');   // offline / 401 — callers degrade via their 'no-key' path
+  keyPromise ??= api.get<{ publicKey?: string | null }>('/push/vapid-public-key')
+    .then((r) => r.data.publicKey ?? '')
+    .catch(() => '')   // offline / signed out — callers degrade via their 'no-key' path
+    .then((key) => { if (!key) keyPromise = null; return key; });
   return keyPromise;
 }
 
@@ -159,14 +163,9 @@ function serialize(sub: PushSubscription): { endpoint: string; keys: { p256dh: s
   };
 }
 
+// `api` for the same refresh-and-retry reason as the key; it throws on a non-2xx.
 async function postSubscription(sub: PushSubscription): Promise<void> {
-  const res = await fetch(SUBSCRIBE_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(serialize(sub)),
-  });
-  if (!res.ok) throw new Error(`Failed to save subscription (${res.status})`);
+  await api.post('/push/subscribe', serialize(sub));
 }
 
 // ─── enablePush: request permission (must be called from a click handler) ────
@@ -190,7 +189,7 @@ export async function enablePush(): Promise<EnableResult> {
     if (permission !== 'granted') return { ok: false, reason: 'denied' };
 
     const key = await vapidPublicKey();
-    if (!key) return { ok: false, reason: 'no-key', message: 'Missing VAPID public key' };
+    if (!key) return { ok: false, reason: 'no-key' };
 
     const reg = await registerServiceWorker();
     if (!reg) return { ok: false, reason: 'unsupported' };

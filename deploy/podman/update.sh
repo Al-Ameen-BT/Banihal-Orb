@@ -159,6 +159,17 @@ if [ "$ROTATE_VAPID" -eq 1 ]; then
     pass "Rotated the VAPID key pair (values not shown)"
 fi
 
+# Validate the VAPID pair in server.env with the NEW image, before anything restarts:
+# a mismatched or quoted pair makes every push fail with 403 while looking healthy.
+# Missing keys only disable push (allowed); an invalid pair stops the update here.
+VAPID_RC=0
+VAPID_MSG="$(podman run --rm --env-file "$SERVER_ENV" localhost/b2b-api:latest node dist/scripts/checkVapid.js 2>&1)" || VAPID_RC=$?
+case "$VAPID_RC" in
+    0) pass "$VAPID_MSG" ;;
+    2) warn "$VAPID_MSG — generate a pair with: sudo $0 --rotate-vapid" ;;
+    *) fail "$VAPID_MSG (in $SERVER_ENV). Fix it or run with --rotate-vapid; nothing was restarted" ;;
+esac
+
 # ── 7. Restart Application & Nginx Quadlets (Postgres/Redis untouched) ───────
 log "🔄 Phase 7/7 — maintenance window + restarting application & nginx Quadlets (databases stay online)"
 MAINT="$ROOT/deploy/podman/maintenance.sh"
@@ -242,6 +253,10 @@ verify_url "https://localhost/manifest.webmanifest" "PWA manifest"              
 
 HEALTH_JSON="$(curl -fsSk "${BYPASS[@]}" --max-time 10 https://localhost/health)"
 echo "  🩺 Health payload: $HEALTH_JSON"
+# /health reports push without gating on it (push is optional); surface it here.
+PUSH_STATE="$(grep -o '"push":"[a-z_]*"' <<<"$HEALTH_JSON" | cut -d'"' -f4)"
+[ "$PUSH_STATE" = "ok" ] && pass "Web Push: VAPID pair valid" \
+    || warn "Web Push is ${PUSH_STATE:-unknown}: see 'journalctl -u b2b-api | grep \"Web Push\"'"
 
 # Subscriptions not re-sent since the rotation are bound to the old VAPID key and
 # can never deliver; the upsert refreshes lastUsedAt, so resubscribed ones survive.

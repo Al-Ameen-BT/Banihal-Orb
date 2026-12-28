@@ -19,8 +19,11 @@ vi.mock('../src/config/database', () => ({
 
 // ensureVapid() throws unless both halves are set, so these must land before
 // lib/webpush reads them through config/env.
-process.env['VAPID_PUBLIC_KEY'] ||= 'test-public-key';
-process.env['VAPID_PRIVATE_KEY'] ||= 'test-private-key';
+// A REAL pair: lib/webpush validates it (lib/vapidKeys) and treats a bad one as unconfigured.
+const realWebpush = await vi.importActual<typeof import('web-push')>('web-push');
+const testKeys = realWebpush.generateVAPIDKeys();
+process.env['VAPID_PUBLIC_KEY'] = testKeys.publicKey;
+process.env['VAPID_PRIVATE_KEY'] = testKeys.privateKey;
 
 const { sendToUser, isPushConfigured } = await import('../src/lib/webpush');
 

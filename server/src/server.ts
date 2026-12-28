@@ -6,7 +6,7 @@ import { prisma } from './config/database';
 import { chatPrisma } from './config/chatDatabase';
 import { ticketingPrisma } from './config/ticketingDatabase';
 import { slackManager } from './modules/slack-bots/slackManager';
-import { isPushConfigured } from './lib/webpush';
+import { vapidStatus } from './lib/webpush';
 import { startExpiryReminders } from './services/expiryReminders';
 import { startSquidBotRetention } from './services/squidBotRetention';
 import { startSquidOverloadGuard } from './modules/squid/squidAutomation';
@@ -28,8 +28,11 @@ async function main() {
   // Push degrades silently by design (an assignment must never fail because a
   // notification could not be sent), so an unconfigured deploy is otherwise
   // invisible — it looks exactly like "nobody has enabled notifications".
-  if (!isPushConfigured()) {
+  const vapid = vapidStatus();
+  if (vapid.status === 'not_configured') {
     console.warn('⚠️  Web Push disabled: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set');
+  } else if (vapid.status === 'invalid') {
+    console.error(`❌ Web Push disabled: ${vapid.problem}`);
   }
 
   app.listen(PORT, env.BIND_HOST, () => {
