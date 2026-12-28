@@ -298,7 +298,9 @@ sudo ./deploy/podman/update.sh --pull
 This is the one update path, and CI runs it on every push to `main`
 (`--tag <sha>`). It backs up (keeping the newest `BACKUP_KEEP`, default 14), tests
 the new nginx config before installing anything, rebuilds, rotates the JWT and
-VAPID keys, and restarts the app inside a maintenance window.
+impersonation keys, and restarts the app inside a maintenance window. The VAPID
+(push) keys rotate only with `--rotate-vapid`: a new pair cuts off every device's
+push until its user reopens the app, so use it only after a suspected key leak.
 
 nginx is not restarted: its config is reloaded in place, so connections are never
 dropped. Only when `b2b-nginx.container` or `b2b-nginx.pod` changed is the

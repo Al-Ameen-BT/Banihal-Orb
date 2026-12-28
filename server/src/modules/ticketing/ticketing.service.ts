@@ -5,7 +5,7 @@ import { nextTicketNumber } from './utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './services/numberFormat';
 import { getNextAssignee, withLastAssigned } from './utils/roundRobin';
 import { pausePatch } from './services/slaService';
-import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground } from './services/ticketNotify';
+import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground, mailOptionalContactOnCreate } from './services/ticketNotify';
 import { mirrorComment, mirrorFields, mirrorAttachment, mirrorStatusUpdate, mirrorAdminTicketChanges, mirrorInBackground } from './services/escalationMirror';
 import { isBreached } from './services/dashboardAggregate';
 import { prisma } from '../../config/database';
@@ -199,6 +199,7 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
   const ticket = (await db.getTicketById(ticketId))!;
   // Assigned at creation (explicitly or by round-robin) → tell the assignee.
   notifyTicketAssignedInBackground({ ticket, assigneeTicketUserId: assigneeId, actorTicketUserId: actorId });
+  mailOptionalContactOnCreate(ticket);
   return ticket;
 }
 

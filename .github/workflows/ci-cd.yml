@@ -206,7 +206,7 @@ jobs:
           echo "Rollback target: ${prev:-<none, first deploy>}"
 
       # One script for every deploy, by hand or from CI: backup, units + nginx config
-      # (tested before install), images, migrations, JWT/VAPID rotation, and the app
+      # (tested before install), images, migrations, JWT rotation, and the app
       # restarts inside a maintenance window. nginx is reloaded in place, not restarted.
       - name: Update
         id: update
