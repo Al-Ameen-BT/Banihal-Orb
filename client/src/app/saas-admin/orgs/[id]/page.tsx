@@ -39,6 +39,7 @@ interface OrgDetail {
     suspended: boolean; ssoEnabled: boolean; mfaRequired: boolean; creditLimit: number;
     orgCode: string | null;
     disabledFeatures?: string[];
+    orgAdminsAssignRoles?: boolean;
     createdAt: string;
     _count: { users: number; services: number; requests: number };
     users: OrgUser[];
@@ -985,7 +986,7 @@ export default function OrgDetailPage() {
                 <h2 className="text-base font-semibold text-slate-900">Roles &amp; access</h2>
                 <p className="text-sm text-slate-500 mt-1">Choose what each role&apos;s members can use in this organization, then pick a role for each member.</p>
               </div>
-              <OrgRolesPanel orgId={orgId} members={org.users} />
+              <OrgRolesPanel orgId={orgId} members={org.users} delegated={org.orgAdminsAssignRoles ?? false} />
             </motion.div>
 
             {/* Open Requests */}

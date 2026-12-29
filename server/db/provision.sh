@@ -99,6 +99,7 @@ apply "$DATABASE_URL"           "$DB_DIR/2026-12-17-escalation-email.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-12-22-org-assignee-settings.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-12-28-push-session.sql"
 apply "$DATABASE_URL"           "$DB_DIR/2026-12-28-org-roles.sql"
+apply "$DATABASE_URL"           "$DB_DIR/2026-12-29-org-role-delegation.sql"
 # The Administrators' isolated store is the SAME 14-table schema in its own
 # database. Upstream loads it from the `ticketingDB` pg dump, which is not in this
 # repo — b2b_ticket.sql is idempotent and non-destructive, so applying it here

@@ -260,6 +260,37 @@ export default function UsersPage() {
     onError: (err) => notify((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not update the role.', 'error'),
   });
 
+  // Org RBAC: platform staff define roles; if they switched it on for this org, its
+  // admins pick a role per member here (read-only list, no role editing).
+  const { data: orgRoles } = useQuery<{ enabled: boolean; roles: { id: string; name: string; isDefault: boolean }[] }>({
+    queryKey: ['my-org-roles'],
+    queryFn: () => usersApi.orgRoles().then((r) => r.data as { enabled: boolean; roles: { id: string; name: string; isDefault: boolean }[] }),
+    enabled: user?.role === 'ORG_ADMIN',
+    staleTime: 60_000,
+  });
+  const orgRoleMutation = useMutation({
+    mutationFn: ({ id, orgRoleId }: { id: string; orgRoleId: string | null }) => usersApi.assignOrgRole(id, orgRoleId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      notify('Access updated — applies on the member’s next action.', 'success');
+    },
+    onError: (err) => notify((err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not change access.', 'error'),
+  });
+  const defaultRoleName = orgRoles?.roles.find((r) => r.isDefault)?.name ?? 'Built-in';
+  const accessColumn = {
+    key: 'orgRoleId', header: 'Access',
+    render: (row: User) => row.role !== 'USER'
+      ? <span className="text-xs text-slate-400">All features</span>
+      : (
+        <select className="input !py-1 !px-2 text-xs w-auto" aria-label={`Access for ${row.name}`}
+          value={row.orgRoleId ?? ''} disabled={orgRoleMutation.isPending}
+          onChange={(e) => orgRoleMutation.mutate({ id: row.id, orgRoleId: e.target.value || null })}>
+          <option value="">Default ({defaultRoleName})</option>
+          {orgRoles?.roles.filter((r) => !r.isDefault).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+      ),
+  };
+
   const userColumns = [
     { key: 'name',  header: 'Name', render: (row: User) => <span className="font-medium text-slate-900">{row.name}</span> },
     { key: 'email', header: 'Email', render: (row: User) => <span className="text-slate-500">{row.email}</span> },
@@ -267,14 +298,22 @@ export default function UsersPage() {
       key: 'role', header: 'Role',
       render: (row: User) => {
         const cfg = roleConfig[row.role] ?? { label: row.role, cls: 'text-slate-600 bg-slate-100' };
+        // Members' title is their platform-defined org role (Employee, Branch manager…).
+        const title = row.role === 'USER'
+          ? orgRoles?.roles.find((r) => r.id === row.orgRoleId)?.name ?? orgRoles?.roles.find((r) => r.isDefault)?.name
+          : undefined;
         return (
-          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold ${cfg.cls}`}>
-            <span className="w-1.5 h-1.5 rounded-full bg-current" />
-            {cfg.label}
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold ${cfg.cls}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-current" />
+              {cfg.label}
+            </span>
+            {title && <span className="text-xs text-slate-600"><span aria-hidden="true">→ </span><span className="sr-only">title: </span>{title}</span>}
           </span>
         );
       },
     },
+    ...(orgRoles?.enabled ? [accessColumn] : []),
     {
       key: 'mfaEnabled', header: 'MFA',
       render: (row: User) => {

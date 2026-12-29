@@ -3,9 +3,8 @@ import { runWithTicketDb } from '../../../config/ticketDatabase';
 import { resolveTicketActor } from '../identity';
 import { listStaff } from '../ticketing.client';
 
-// The admin-store assignee pool = every active user that EXISTS in b2b_ticketing_admin
-// (admin / manager / developer / tester), i.e. the real roster the ticketing system
-// was seeded with — not just the platform's own ADMINISTRATOR accounts.
+// The admin-store assignee pool = the active users in b2b_ticketing_admin that are
+// also live platform (ADMINISTRATOR) accounts. Seeded roster rows with no account are dropped.
 //
 // The bridge loop below still runs first: it additively upserts a Users row for each
 // platform ADMINISTRATOR, which is what guarantees an administrator who has never
@@ -25,14 +24,18 @@ import { listStaff } from '../ticketing.client';
 export async function listAdminAssignees(): Promise<Array<{ id: string; name: string; email: string; role: string }>> {
   const admins = await prisma.user.findMany({
     where: { role: 'ADMINISTRATOR' },
-    select: { id: true },
+    select: { id: true, email: true },
     orderBy: { name: 'asc' },
   });
+  // Only live accounts: a row seeded into the ticket store with no platform account
+  // behind it can't sign in, so assigning to it parks the ticket (and listed a second
+  // "Ameen"). Old tickets keep showing such an assignee; they just can't be picked.
+  const live = new Set(admins.map((a) => a.email.toLowerCase()));
 
   return runWithTicketDb('admin', async () => {
     for (const a of admins) {
       await resolveTicketActor(a.id, 'ADMINISTRATOR'); // bridge → admin store (additive)
     }
-    return listStaff({ includeAdmins: true });
+    return (await listStaff({ includeAdmins: true })).filter((s) => live.has(s.email.toLowerCase()));
   });
 }

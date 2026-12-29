@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { orgRolesApi } from '@/lib/api';
+import { orgRolesApi, saasAdminApi } from '@/lib/api';
 import { notify } from '@/lib/toast-bus';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import GlowButton from '@/components/ui/GlowButton';
@@ -33,7 +33,7 @@ const errText = (err: unknown, fallback: string) =>
  * roles may use, and which role each member is on. Org admins always have
  * everything; a member with no role gets the default role.
  */
-export default function OrgRolesPanel({ orgId, members }: { orgId: string; members: OrgMember[] }) {
+export default function OrgRolesPanel({ orgId, members, delegated }: { orgId: string; members: OrgMember[]; delegated: boolean }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { data, isLoading } = useQuery<OrgRolesData>({
@@ -53,10 +53,27 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
     onSuccess: () => { setNewName(''); refresh(); notify('Role created.', 'success'); },
     onError: (err) => notify(errText(err, 'Could not create the role.'), 'error'),
   });
+  // Optimistic: the box flips at once and stays usable. Before, every box was disabled
+  // and still held the old value until the refetch, so an unticked box painted half-way
+  // and snapped back, and a quick second click was built from a stale list and undid the first.
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: { permissions?: string[]; isDefault?: boolean } }) => orgRolesApi.update(orgId, id, patch),
-    onSuccess: refresh,
-    onError: (err) => notify(errText(err, 'Could not save the role.'), 'error'),
+    scope: { id: `org-roles-${orgId}` }, // one save at a time, in click order, so the last click wins on the server too
+    onMutate: async ({ id, patch }) => {
+      await qc.cancelQueries({ queryKey: rolesKey(orgId) });
+      const prev = qc.getQueryData<OrgRolesData>(rolesKey(orgId));
+      if (prev && patch.permissions) {
+        qc.setQueryData<OrgRolesData>(rolesKey(orgId), {
+          ...prev, roles: prev.roles.map((r) => (r.id === id ? { ...r, permissions: patch.permissions! } : r)),
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(rolesKey(orgId), ctx.prev);
+      notify(errText(err, 'Could not save the role.'), 'error');
+    },
+    onSettled: refresh,
   });
   const remove = useMutation({
     mutationFn: (id: string) => orgRolesApi.remove(orgId, id),
@@ -69,9 +86,20 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
     onError: (err) => notify(errText(err, 'Could not change access.'), 'error'),
   });
 
+  // Platform switch: may this org's admins pick a role for their members? They never edit roles.
+  const delegate = useMutation({
+    mutationFn: (on: boolean) => saasAdminApi.updateOrg(orgId, { orgAdminsAssignRoles: on }),
+    onSuccess: (_r, on) => {
+      void qc.invalidateQueries({ queryKey: ['org-detail'] });
+      notify(on ? 'Org admins can now assign these roles to their members.' : 'Only platform staff can assign roles now.', 'success');
+    },
+    onError: (err) => notify(errText(err, 'Could not change who assigns roles.'), 'error'),
+  });
+
   const perms = data?.permissions ?? [];
   const roles = data?.roles ?? [];
   const hasDefault = roles.some((r) => r.isDefault);
+  // Checkboxes stay live (optimistic); only the default/delete buttons wait on a save.
   const busy = update.isPending || remove.isPending;
   const plainMembers = members.filter((m) => m.role === 'USER');
   const defaultName = roles.find((r) => r.isDefault)?.name ?? 'Built-in';
@@ -101,6 +129,15 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
   const cell = 'px-3 py-2.5 text-center';
   return (
     <div className="card overflow-x-auto">
+      <label className="flex items-start gap-3 border-b border-slate-100 p-4 cursor-pointer">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 cursor-pointer accent-brand"
+          checked={delegated} disabled={delegate.isPending}
+          onChange={(e) => delegate.mutate(e.target.checked)} />
+        <span>
+          <span className="block text-sm font-medium text-slate-900">Let org admins assign roles</span>
+          <span className="block text-xs text-slate-500">They choose a role for each member on their Users page. Only you can create or change roles.</span>
+        </span>
+      </label>
       <table className="w-full text-sm">
         <caption className="sr-only">Organization roles and the features each one can use</caption>
         <thead>
@@ -141,7 +178,7 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
               {perms.map((p) => (
                 <td key={p.key} className={cell}>
                   <input type="checkbox" className="h-4 w-4 cursor-pointer accent-brand"
-                    checked={role.permissions.includes(p.key)} disabled={busy}
+                    checked={role.permissions.includes(p.key)} disabled={remove.isPending}
                     onChange={() => toggle(role, p.key)}
                     aria-label={`${p.label} for ${role.name}`} />
                 </td>
@@ -163,7 +200,7 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
           ))}
           {!isLoading && roles.length === 0 && (
             <tr><td colSpan={perms.length + 3} className="px-4 py-3 text-xs text-slate-500">
-              No custom roles yet. Create one to give some members more or less access, such as raising tickets.
+              No roles yet. Create one for each job title in this organization, such as Employee or Branch manager, and choose what it can use.
             </td></tr>
           )}
         </tbody>
@@ -171,9 +208,9 @@ export default function OrgRolesPanel({ orgId, members }: { orgId: string; membe
       <form className="flex flex-wrap items-end gap-3 border-t border-slate-100 p-4"
         onSubmit={(e) => { e.preventDefault(); if (newName.trim().length >= 2) create.mutate(newName.trim()); }}>
         <div className="flex-1 min-w-48">
-          <label htmlFor="new-org-role" className="block text-sm font-medium text-slate-700 mb-1.5">New role</label>
+          <label htmlFor="new-org-role" className="block text-sm font-medium text-slate-700 mb-1.5">New role title</label>
           <input id="new-org-role" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={50}
-            placeholder="e.g. Helpdesk" className="input" />
+            placeholder="e.g. Employee, Branch manager" className="input" />
         </div>
         <GlowButton type="submit" disabled={newName.trim().length < 2 || create.isPending} loading={create.isPending}>
           Create role

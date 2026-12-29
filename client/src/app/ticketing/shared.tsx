@@ -717,8 +717,12 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
             <FieldLabel htmlFor="tk-assignee">Assignee</FieldLabel>
             <select id="tk-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input">
               {!isOrgAdmin && <option value="">— Unassigned —</option>}
-              {(assignees ?? []).map((a) => (
-                <option key={a.id} value={a.id}>{a.id === ESCALATE_ADMINS_ID ? `⤴ ${a.name}` : staffLabel(a, role)}</option>
+              {(assignees ?? []).map((a, _i, all) => (
+                <option key={a.id} value={a.id}>
+                  {a.id === ESCALATE_ADMINS_ID ? `⤴ ${a.name}` : staffLabel(a, role)}
+                  {/* Two people with the same name read as one; the email tells them apart. */}
+                  {a.id !== ESCALATE_ADMINS_ID && all.filter((b) => b.name === a.name).length > 1 ? ` (${a.email})` : ''}
+                </option>
               ))}
             </select>
             {isOrgAdmin && assignees?.length === 0 && (

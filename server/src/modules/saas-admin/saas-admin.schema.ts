@@ -16,6 +16,7 @@ export const UpdateOrgSchema = z.object({
   orgCode: z.string().trim().regex(/^[A-Za-z0-9]{1,8}$/, 'Org code must be 1–8 letters or numbers')
     .transform((s) => s.toUpperCase()).optional(),
   disabledFeatures: z.array(z.enum(['squid', 'credentials', 'chat', 'services'])).optional(),
+  orgAdminsAssignRoles: z.boolean().optional(),
 });
 
 // Global ticket-number format (ADMINISTRATOR-only).

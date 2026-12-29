@@ -23,6 +23,7 @@ const svc = {
   updateRole: vi.fn(async () => ({})),
   deleteRole: vi.fn(async () => ({})),
   assignRole: vi.fn(async () => ({})),
+  delegationEnabled: vi.fn(async () => false),
 };
 const grants: Record<string, string[]> = {};
 vi.mock('../src/modules/org-roles/orgRoles.service', () => ({
@@ -31,6 +32,7 @@ vi.mock('../src/modules/org-roles/orgRoles.service', () => ({
 }));
 
 const { default: saasAdminRoutes } = await import('../src/modules/saas-admin/saas-admin.routes');
+const { default: usersRoutes } = await import('../src/modules/users/users.routes');
 const { requireRole } = await import('../src/middleware/rbac.middleware');
 const { requireOrgFeature } = await import('../src/middleware/feature.middleware');
 
@@ -90,6 +92,50 @@ describe('org roles are managed by platform staff only', () => {
     const res = await request(platformApp(staff('orgs.manage'))).post('/api/saas-admin/orgs/org-a/roles').send({ name: 'Ops', permissions: ['orgs.delete'] });
     expect(res.status).not.toBe(201);
     expect(svc.createRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('org admins assign platform-defined roles only when the platform allows it', () => {
+  // withTenant only sets the tenant store; the role and the org come from req.user.
+  const usersApp = (caller: Caller) => withCaller(caller, (app) => app.use('/api/users', usersRoutes));
+  const member: Caller = { ...orgAdmin, userId: 'm1', role: 'USER' };
+
+  it('refuses the assignment while the switch is off', async () => {
+    const res = await request(usersApp(orgAdmin)).patch('/api/users/u1/org-role').send({ orgRoleId: 'r1' });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('ROLE_ASSIGNMENT_DISABLED');
+    expect((await request(usersApp(orgAdmin)).get('/api/users/org-roles')).body).toEqual({ enabled: false, roles: [] });
+    expect(svc.assignRole).not.toHaveBeenCalled();
+  });
+
+  it('assigns within the caller’s own org once switched on', async () => {
+    svc.delegationEnabled.mockResolvedValue(true);
+    try {
+      await request(usersApp(orgAdmin)).patch('/api/users/u1/org-role').send({ orgRoleId: 'r1' }).expect(200);
+      expect(svc.delegationEnabled).toHaveBeenCalledWith('org-a');
+      expect(svc.assignRole).toHaveBeenCalledWith('org-a', 'u1', 'r1', 'oa');
+      await request(usersApp(orgAdmin)).get('/api/users/org-roles').expect(200);
+      expect(svc.listRoles).toHaveBeenCalledWith('org-a');
+    } finally { svc.delegationEnabled.mockResolvedValue(false); }
+  });
+
+  it('refuses members and platform staff on the org-admin path', async () => {
+    for (const caller of [member, staff('orgs.manage')]) {
+      expect((await request(usersApp(caller)).patch('/api/users/u1/org-role').send({ orgRoleId: null })).status).toBe(403);
+    }
+    expect(svc.assignRole).not.toHaveBeenCalled();
+  });
+
+  it('gives org admins no way to create, edit or delete a role', async () => {
+    const app = usersApp(orgAdmin);
+    for (const res of await Promise.all([
+      request(app).post('/api/users/org-roles').send({ name: 'x', permissions: [] }),
+      request(app).patch('/api/users/org-roles/r1').send({ permissions: ['chat'] }),
+      request(app).delete('/api/users/org-roles/r1'),
+    ])) expect(res.status).toBe(404);
+    expect(svc.createRole).not.toHaveBeenCalled();
+    expect(svc.updateRole).not.toHaveBeenCalled();
+    expect(svc.deleteRole).not.toHaveBeenCalled();
   });
 });
 
