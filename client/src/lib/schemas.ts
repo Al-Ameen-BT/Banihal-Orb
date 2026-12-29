@@ -520,17 +520,6 @@ export interface AdCredentialDelivery {
   deliveredAt: string;
 }
 
-// Org-facing view — what an org-admin needs to assign a bot to a ticket.
-export interface OrgBot {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  status: SlackBotStatus;
-  ticketUserId: string | null;
-  formFields: SlackBotField[];
-}
-
 // ─── Chat analytics (ADMINISTRATOR) ──────────────────────────────────────────
 export interface ChatAnalytics {
   totalSessions: number;

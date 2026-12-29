@@ -4,13 +4,12 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { ticketingApi, botsApi } from '@/lib/api';
+import { ticketingApi } from '@/lib/api';
 import GlowButton from '@/components/ui/GlowButton';
-import { BotFieldGrid } from '@/components/BotFormFields';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
-import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, OrgBot, PersonRef, TicketSla } from '@/lib/schemas';
+import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, PersonRef, TicketSla } from '@/lib/schemas';
 
 // ─── Option sets ──────────────────────────────────────────────────────────────
 export const TICKET_TYPES: { value: TicketType; label: string }[] = [
@@ -523,14 +522,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     enabled: has('client'),
     staleTime: 60_000,
   });
-  // Org-admins can assign a ticket to a Slack bot instead of a person (this org's bots).
-  const { data: orgBots } = useQuery<OrgBot[]>({
-    queryKey: ['bots', 'list'],
-    queryFn: () => botsApi.list().then((r) => (r.data as { bots: OrgBot[] }).bots),
-    enabled: isOrgAdmin,
-    staleTime: 30_000,
-  });
-
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [projectId, setProjectId] = useState('');
@@ -551,12 +542,8 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const [labelsText, setLabelsText] = useState('');
   const [images, setImages] = useState<File[]>([]);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
-  const [assigneeMode, setAssigneeMode] = useState<'person' | 'bot'>('person');
-  const [botId, setBotId] = useState('');
-  const [botValues, setBotValues] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
   const [createdNo, setCreatedNo] = useState<string | null>(null);
-  const [sentToSlack, setSentToSlack] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Administrators own what they raise: default the assignee to themselves rather
@@ -591,32 +578,19 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     setImages((prev) => [...prev, ...files].slice(0, MAX_IMAGES));
   }
 
-  const botMode = isOrgAdmin && assigneeMode === 'bot';
-  const selectedBot = (orgBots ?? []).find((b) => b.id === botId) ?? null;
-  const botFieldsValid = !botMode || (!!selectedBot && selectedBot.formFields.every(
-    (f) => !f.required || f.type === 'CHECKBOX' || (botValues[f.key] !== undefined && botValues[f.key] !== ''),
-  ));
   // The client's email is prefilled from the picked client record; when that record has
   // none, the administrator types one here and it is saved back onto the client.
   const selectedCustomer = (Array.isArray(customers) ? customers : []).find((c) => c.id === customerId) ?? null;
   const emailAutoFilled = !!selectedCustomer?.email && clientEmail.trim() === selectedCustomer.email;
   const emailValid = clientEmail.trim() === '' || EMAIL_RE.test(clientEmail.trim());
-  const isValid = title.trim().length >= 1 && description.trim().length >= 1 && projectId !== '' && (!botMode || !!botId) && botFieldsValid && emailValid
-    && (!isOrgAdmin || botMode || assigneeId !== '');
-  // Bot tickets are created by botsApi.createTicket, whose payload carries neither an
-  // assignee (the bot IS the assignee) nor a status (the server hardcodes 'todo').
-  // Hide both rather than render a control whose value is thrown away.
-  const effectiveFields = botMode ? fields.filter((f) => f !== 'assignee' && f !== 'status') : fields;
-
-  const setBotVal = (key: string, v: unknown) => setBotValues((p) => ({ ...p, [key]: v }));
-
+  const isValid = title.trim().length >= 1 && description.trim().length >= 1 && projectId !== '' && emailValid
+    && (!isOrgAdmin || assigneeId !== '');
   function resetForm() {
     setTitle(''); setDescription(''); setProjectId(''); setType('task'); setPriority('low');
     setStatus('todo'); setAssigneeId(''); setBranch(''); setOnSite(false); setError(null);
     setCustomerId(''); setClientEmail(''); setPrefilledEmail(''); setContactPerson(''); setPrefilledContact('');
     setLabelsText('');
     setImages([]); setUploadWarning(null);
-    setAssigneeMode('person'); setBotId(''); setBotValues({});
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -624,59 +598,44 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     if (!isValid || submitting) return;
     setSubmitting(true); setError(null);
     try {
-      let ticketNumber: string;
-      let newTicketId = '';
-      if (botMode) {
-        // Assign the ticket to the selected bot; its dynamic form values are validated server-side.
-        const { data } = await botsApi.createTicket(botId, {
-          title: title.trim(), description: description.trim(), projectId, type, priority, values: botValues,
-        });
-        const res = data as { ticket: TicketDTO; slackNotified?: boolean };
-        ticketNumber = res.ticket.ticketNumber;
-        newTicketId = res.ticket.id;
-        setSentToSlack(!!res.slackNotified);
-      } else {
-        setSentToSlack(false);
-        const { data } = await ticketingApi.createTicket({
-          title: title.trim(),
-          description: description.trim(),
-          projectId,
-          type,
-          priority,
-          ...(has('status') ? { status } : {}),
-          ...(has('assignee')
-            ? (assigneeId === ESCALATE_ADMINS_ID
-                ? { escalateToAdministrators: true }
-                : { assigneeId: assigneeId || null })
-            : {}),
-          // Sent even when empty (as null) so the server does NOT fall back to linking
-          // the administrator's own organization as the client.
-          ...(has('client') ? { customerId: customerId || null } : {}),
-          // Only when actually EDITED, for the same reason as contactPerson below — plus
-          // one the contact field doesn't have: customerEmail is validated server-side as
-          // an email, so echoing back an address the client record already holds makes the
-          // WHOLE ticket fail with a 400 over a field the administrator never typed in.
-          ...(has('clientEmail') && customerId && clientEmail.trim() !== prefilledEmail.trim()
-            ? { customerEmail: clientEmail.trim() || null } : {}),
-          // Only when actually EDITED: contactPerson is stored on the shared Customers
-          // row, so echoing back the prefilled value would rewrite the client record on
-          // every ticket. ponytail: per-ticket contacts need a contactPerson column on
-          // Tickets — a migration on the externally-owned schema.
-          ...(has('contact') && customerId && contactPerson.trim() !== prefilledContact.trim()
-            ? { contactPerson: contactPerson.trim() || null } : {}),
-          ...(has('branch') ? { branch: branch.trim() || null } : {}),
-          ...(has('optionalContactEmail') && optionalContactEmail.trim() ? { optionalContactEmail: optionalContactEmail.trim() } : {}),
-          ...(has('optionalContactPhone') && optionalContactPhone.trim() ? { optionalContactPhone: optionalContactPhone.trim() } : {}),
-          ...(has('onSite') ? { onSiteSupportRequired: onSite } : {}),
-          // Both caps mirror the server's schema (labels: array(string.max(60)).max(30)).
-          // Only the count was capped here, so a single long label failed the WHOLE
-          // ticket with a 400 — truncate instead of rejecting what the user typed.
-          ...(has('labels') && labelsText.trim()
-            ? { labels: labelsText.split(',').map((l) => l.trim().slice(0, 60)).filter(Boolean).slice(0, 30) } : {}),
-        });
-        ticketNumber = (data as TicketDTO).ticketNumber;
-        newTicketId = (data as TicketDTO).id;
-      }
+      const { data } = await ticketingApi.createTicket({
+        title: title.trim(),
+        description: description.trim(),
+        projectId,
+        type,
+        priority,
+        ...(has('status') ? { status } : {}),
+        ...(has('assignee')
+          ? (assigneeId === ESCALATE_ADMINS_ID
+              ? { escalateToAdministrators: true }
+              : { assigneeId: assigneeId || null })
+          : {}),
+        // Sent even when empty (as null) so the server does NOT fall back to linking
+        // the administrator's own organization as the client.
+        ...(has('client') ? { customerId: customerId || null } : {}),
+        // Only when actually EDITED, for the same reason as contactPerson below — plus
+        // one the contact field doesn't have: customerEmail is validated server-side as
+        // an email, so echoing back an address the client record already holds makes the
+        // WHOLE ticket fail with a 400 over a field the administrator never typed in.
+        ...(has('clientEmail') && customerId && clientEmail.trim() !== prefilledEmail.trim()
+          ? { customerEmail: clientEmail.trim() || null } : {}),
+        // Only when actually EDITED: contactPerson is stored on the shared Customers
+        // row, so echoing back the prefilled value would rewrite the client record on
+        // every ticket. ponytail: per-ticket contacts need a contactPerson column on
+        // Tickets — a migration on the externally-owned schema.
+        ...(has('contact') && customerId && contactPerson.trim() !== prefilledContact.trim()
+          ? { contactPerson: contactPerson.trim() || null } : {}),
+        ...(has('branch') ? { branch: branch.trim() || null } : {}),
+        ...(has('optionalContactEmail') && optionalContactEmail.trim() ? { optionalContactEmail: optionalContactEmail.trim() } : {}),
+        ...(has('optionalContactPhone') && optionalContactPhone.trim() ? { optionalContactPhone: optionalContactPhone.trim() } : {}),
+        ...(has('onSite') ? { onSiteSupportRequired: onSite } : {}),
+        // Both caps mirror the server's schema (labels: array(string.max(60)).max(30)).
+        // Only the count was capped here, so a single long label failed the WHOLE
+        // ticket with a 400 — truncate instead of rejecting what the user typed.
+        ...(has('labels') && labelsText.trim()
+          ? { labels: labelsText.split(',').map((l) => l.trim().slice(0, 60)).filter(Boolean).slice(0, 30) } : {}),
+      });
+      const { ticketNumber, id: newTicketId } = data as TicketDTO;
       // Attachments need a ticket id, so they upload as a second call. A failed upload
       // must not lose the ticket the user just wrote — warn and keep going.
       let warning: string | null = null;
@@ -695,7 +654,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
       setUploadWarning(warning);
       await queryClient.invalidateQueries({ queryKey: ['ticketing'] });
       onCreated?.();
-      setTimeout(() => { setCreatedNo(null); setSentToSlack(false); }, 6000);
+      setTimeout(() => setCreatedNo(null), 6000);
     } catch (err) {
       // A Zod rejection carries only "Validation failed" in `error`; WHICH field failed is
       // in details.fieldErrors. Without this the form reports a 400 nobody — user or
@@ -867,7 +826,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
           </svg>
           Ticket created — <span className="font-mono font-bold">{createdNo}</span>
-          {sentToSlack && <span className="text-emerald-600">· sent to the bot&apos;s Slack channel</span>}
         </motion.div>
       )}
 
@@ -876,37 +834,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
         <input id="tk-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} className="input" placeholder="Brief summary of the issue" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">{effectiveFields.map(renderField)}</div>
-
-      {isOrgAdmin && (
-        <div className="rounded-xl bg-slate-50 ring-1 ring-slate-200/70 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <FieldLabel>Assign to a Slack bot</FieldLabel>
-            <button type="button" role="switch" aria-checked={botMode} aria-label="Assign to a Slack bot"
-              onClick={() => setAssigneeMode(botMode ? 'person' : 'bot')}
-              className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 ${botMode ? 'bg-brand' : 'bg-slate-200'}`}>
-              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${botMode ? 'translate-x-6' : 'translate-x-1'}`} />
-            </button>
-          </div>
-          {botMode && (
-            <>
-              <div>
-                <FieldLabel required>Bot</FieldLabel>
-                <select value={botId} onChange={(e) => { setBotId(e.target.value); setBotValues({}); }} className="input">
-                  <option value="">— Select a bot —</option>
-                  {(Array.isArray(orgBots) ? orgBots : []).map((b) => <option key={b.id} value={b.id}>{b.name}{b.status !== 'CONNECTED' ? ` (${b.status.toLowerCase()})` : ''}</option>)}
-                </select>
-                {(orgBots ?? []).length === 0 && <p className="text-xs text-slate-400 mt-1">No bots have been assigned to your organization yet.</p>}
-              </div>
-              {selectedBot && selectedBot.formFields.length > 0 && (
-                <div className="pt-1">
-                  <BotFieldGrid fields={selectedBot.formFields} values={botValues} onChange={setBotVal} />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">{fields.map(renderField)}</div>
 
       <div>
         <FieldLabel htmlFor="tk-desc" required>Description</FieldLabel>
