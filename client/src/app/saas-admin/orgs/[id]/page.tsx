@@ -14,7 +14,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { notify } from '@/lib/toast-bus';
 import { mfaStatus } from '@/lib/display';
 import { Shimmer } from '@/components/ui/Shimmer';
-import OrgRolesPanel from './OrgRolesPanel';
+import OrgRolesPanel, { useOrgRoles, roleTitle } from './OrgRolesPanel';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 interface OrgUser {
@@ -521,7 +521,7 @@ function AdminCard({ admin, onSaved, orgMfaRequired }: { admin: OrgUser | null; 
 }
 
 // ─── Editable User Row ──────────────────────────────────────────────────────
-function UserRow({ user, isCurrentAdmin }: { user: OrgUser; isCurrentAdmin: boolean }) {
+function UserRow({ user, isCurrentAdmin, title }: { user: OrgUser; isCurrentAdmin: boolean; title?: string }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user.name);
@@ -579,6 +579,7 @@ function UserRow({ user, isCurrentAdmin }: { user: OrgUser; isCurrentAdmin: bool
           <span className="w-1.5 h-1.5 rounded-full bg-current" />
           {cfg.label}
         </span>
+        {title && <span className="ml-1.5 text-xs text-slate-600"><span aria-hidden="true">→ </span><span className="sr-only">title: </span>{title}</span>}
         {isCurrentAdmin && <span className="ml-1.5 text-[10px] font-semibold text-slate-400">PRIMARY</span>}
       </td>
       <td className="px-5 py-3.5">
@@ -680,6 +681,7 @@ export default function OrgDetailPage() {
     staleTime: 20_000,
     enabled: !!orgId,
   });
+  const { data: orgRoles } = useOrgRoles(orgId);
 
   const suspendMutation = useMutation({
     mutationFn: () => saasAdminApi.updateOrg(orgId, { suspended: !data?.org.suspended }),
@@ -971,7 +973,7 @@ export default function OrgDetailPage() {
                   </thead>
                   <tbody>
                     {admin && <UserRow user={admin} isCurrentAdmin />}
-                    {otherUsers.map((u) => <UserRow key={u.id} user={u} isCurrentAdmin={false} />)}
+                    {otherUsers.map((u) => <UserRow key={u.id} user={u} isCurrentAdmin={false} title={roleTitle(orgRoles?.roles, u)} />)}
                     {org.users.length === 0 && (
                       <tr><td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-500">No users in this organization yet.</td></tr>
                     )}
