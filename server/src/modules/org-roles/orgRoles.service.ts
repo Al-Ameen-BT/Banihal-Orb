@@ -117,6 +117,12 @@ export async function deleteRole(customerId: string, id: string, actorId: string
   return { deleted: true, membersMovedToDefault: role._count.users };
 }
 
+/** Platform switch (Customer.orgAdminsAssignRoles): may this org's admins assign its roles? */
+export async function delegationEnabled(customerId: string): Promise<boolean> {
+  const org = await prisma.customer.findUnique({ where: { id: customerId }, select: { orgAdminsAssignRoles: true } });
+  return org?.orgAdminsAssignRoles === true;
+}
+
 export async function assignRole(customerId: string, userId: string, orgRoleId: string | null, actorId: string) {
   const target = await prisma.user.findFirst({ where: { id: userId, customerId }, select: { role: true, email: true, orgRoleId: true } });
   if (!target) throw Object.assign(new Error('User not found'), { status: 404, code: 'NOT_FOUND' });

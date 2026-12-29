@@ -134,6 +134,9 @@ export const usersApi = {
   invite: (data: unknown) => api.post('/users/invite', data),
   changeRole: (id: string, data: unknown) => api.patch(`/users/${id}/role`, data),
   remove: (id: string) => api.delete(`/users/${id}`),
+  // Org admins: put members on platform-defined roles (only while the platform allows it).
+  orgRoles: () => api.get('/users/org-roles'),
+  assignOrgRole: (id: string, orgRoleId: string | null) => api.patch(`/users/${id}/org-role`, { orgRoleId }),
 };
 
 // Org RBAC — managed by platform staff (orgs.manage) for the organization in the URL.

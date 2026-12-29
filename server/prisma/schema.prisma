@@ -25,6 +25,7 @@ model Customer {
   ssoEnabled       Boolean               @default(false)
   mfaRequired      Boolean               @default(false)
   disabledFeatures String[]              @default([])
+  orgAdminsAssignRoles Boolean           @default(false) // platform switch: org admins may assign org roles
   creditLimit      Int                   @default(1000)
   // ─── Primary contact details ──────────────────────────────────
   mailId        String

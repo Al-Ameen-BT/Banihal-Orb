@@ -19,4 +19,10 @@ router.post('/invite', manageUsers, usersController.inviteUser);
 router.patch('/:id/role', manageUsers, usersController.changeRole);
 router.delete('/:id', manageUsers, usersController.removeUser);
 
+// Assign members to platform-defined org roles — org admins only, and only while the
+// platform has switched it on for the org (checked in the controller).
+const orgAdminOnly = requireRole('ORG_ADMIN');
+router.get('/org-roles', orgAdminOnly, usersController.listOrgRoles);
+router.patch('/:id/org-role', orgAdminOnly, usersController.assignOrgRole);
+
 export default router;
