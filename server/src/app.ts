@@ -28,7 +28,6 @@ import announcementsRoutes from './modules/announcements/announcements.routes';
 import ticketingRoutes from './modules/ticketing/ticketing.routes';
 import slackBotsRoutes from './modules/slack-bots/slackBots.routes';
 import slackLinkRoutes from './modules/slack-bots/slackLink.routes';
-import botsRoutes from './modules/bots/bots.routes';
 import adIngestRoutes from './modules/ad-secrets/adIngest.routes';
 import adSecretsRoutes from './modules/ad-secrets/adSecrets.routes';
 import externalRoutes from './modules/external-api/external.routes';
@@ -137,8 +136,6 @@ app.use('/api/agent', withTenant, agentRoutes);
 app.use('/api/requests', withTenant, requestsRoutes);
 app.use('/api/announcements', withTenant, announcementsRoutes);
 app.use('/api/ticketing', withTenant, ticketingRoutes);
-// Org-facing Slack bots — this org's assigned bots + create bot-assigned tickets.
-app.use('/api/bots', withTenant, botsRoutes);
 // Secure AD credential reveal — target user or requesting org-admin only.
 app.use('/api/ad-secrets', withTenant, requireOrgFeature('credentials'), adSecretsRoutes);
 // Web Push subscriptions — auth only (scoped explicitly by userId/tenantId, so no
