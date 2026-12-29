@@ -1290,8 +1290,8 @@ export default function AdminTicketing() {
         {/* `user` is guaranteed by the RoleGuard wrapping this page, so waiting on it
             costs nothing — but defaulting the role would not be free: ROLE_FIELDS keys
             the whole form off it, so an ADMINISTRATOR rendered as ORG_ADMIN silently
-            loses the client / client-email / contact / branch / on-site fields and
-            fires a /api/bots request they have no use for. Never guess this one. */}
+            loses the client / client-email / contact / branch / on-site fields.
+            Never guess this one. */}
         {tab === 'new' && user && (
           <div className="max-w-[820px]">
             <div className="card p-6 sm:p-8">
