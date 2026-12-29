@@ -189,11 +189,6 @@ export const slackBotsApi = {
 };
 
 // Slack bots — ORG-facing (this org's assigned bots + create a bot-assigned ticket).
-export const botsApi = {
-  list: () => api.get('/bots'),
-  createTicket: (id: string, data: unknown) => api.post(`/bots/${id}/tickets`, data),
-};
-
 // Secure AD credential deliveries — target user / requesting org-admin only.
 export const adSecretsApi = {
   list: () => api.get('/ad-secrets'),
