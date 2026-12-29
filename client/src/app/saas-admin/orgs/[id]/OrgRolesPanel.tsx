@@ -25,6 +25,21 @@ export interface OrgMember { id: string; name: string; email: string; role: stri
 
 const rolesKey = (orgId: string) => ['org-roles', orgId] as const;
 
+/** This org's roles; shared cache with the panel, so the users table updates with it. */
+export function useOrgRoles(orgId: string) {
+  return useQuery<OrgRolesData>({
+    queryKey: rolesKey(orgId),
+    queryFn: () => orgRolesApi.list(orgId).then((r) => r.data as OrgRolesData),
+    staleTime: 30_000,
+  });
+}
+
+/** A member's title: their org role's name, else the default role's. Admins have none. */
+export function roleTitle(roles: OrgRole[] | undefined, user: { role: string; orgRoleId?: string | null }): string | undefined {
+  if (user.role !== 'USER' || !roles) return undefined;
+  return (roles.find((r) => r.id === user.orgRoleId) ?? roles.find((r) => r.isDefault))?.name;
+}
+
 const errText = (err: unknown, fallback: string) =>
   (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? fallback;
 
@@ -36,11 +51,7 @@ const errText = (err: unknown, fallback: string) =>
 export default function OrgRolesPanel({ orgId, members, delegated }: { orgId: string; members: OrgMember[]; delegated: boolean }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
-  const { data, isLoading } = useQuery<OrgRolesData>({
-    queryKey: rolesKey(orgId),
-    queryFn: () => orgRolesApi.list(orgId).then((r) => r.data as OrgRolesData),
-    staleTime: 30_000,
-  });
+  const { data, isLoading } = useOrgRoles(orgId);
   const [newName, setNewName] = useState('');
 
   const refresh = () => {
