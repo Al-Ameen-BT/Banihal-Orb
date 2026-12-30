@@ -5,11 +5,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ticketingApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import GlowButton from '@/components/ui/GlowButton';
+import { useToast } from '@/components/ui/Toast';
 import {
   Modal, StatusBadge, PriorityBadge, TypeBadge, SlaBar, Avatar, Icons,
   STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDateTime, OrgNumberTag, timeAgo, AttachmentGrid, Person, ACCEPTED_IMAGE_ACCEPT,
   TicketActionsMenu, EditTicketModal, MentionTextarea, CommentBody,
-  useMentionCandidates, useCanEditTicket, useTicketAssignees,
+  useMentionCandidates, useCanEditTicket, useTicketAssignees, ESCALATE_ADMINS_ID,
 } from './shared';
 import type { TicketDTO, TicketComment, TicketAttachment, TicketStatus, TicketPriority } from '@/lib/schemas';
 
@@ -91,9 +92,21 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
     ticketingApi.claim(ticket.id).then(() => void invalidate()).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket, user?.role]);
+  const toast = useToast();
   const patchMut = useMutation({
-    mutationFn: (payload: Record<string, unknown>) => ticketingApi.updateTicket(ticketId, payload),
+    mutationFn: async ({ assigneeId: to, ...rest }: Record<string, unknown>) => {
+      // "Banihal Support" is not a person: it escalates the ticket, which keeps its
+      // assignee. Save the other fields first; an escalated ticket is locked to edits.
+      const escalate = to === ESCALATE_ADMINS_ID;
+      const patch = escalate || to === undefined ? rest : { ...rest, assigneeId: to };
+      if (Object.keys(patch).length) await ticketingApi.updateTicket(ticketId, patch);
+      if (escalate) await ticketingApi.escalate(ticketId);
+    },
     onSuccess: () => void invalidate(),
+    onError: (e: unknown) => {
+      toast((e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not save the ticket.', 'error');
+      void invalidate();
+    },
   });
   const commentMut = useMutation({
     mutationFn: () => {
@@ -204,7 +217,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                     onChange={setComment}
                     candidates={mentionCandidates ?? []}
                     onMentionsChange={setMentions}
-                    placeholder="Add a comment… use @ to mention a platform colleague"
+                    placeholder={user?.role === 'ADMINISTRATOR' ? 'Add a comment… use @ to mention a platform colleague' : 'Add a comment… use @ to mention someone in your organization'}
                   />
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-slate-500 cursor-pointer hover:text-slate-700 inline-flex items-center gap-1">
@@ -269,11 +282,14 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                 <label className="block">
                   <span className="block text-[11px] font-medium text-slate-500 mb-1">Assignee</span>
                   <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={!canEdit} className="input !py-1.5 text-xs disabled:opacity-60">
-                    <option value="">Unassigned</option>
+                    {/* Org tickets are always assigned; only platform staff may leave one open. */}
+                    {user?.role === 'ADMINISTRATOR' || !ticket.assignee
+                      ? <option value="" disabled={user?.role !== 'ADMINISTRATOR'}>{user?.role === 'ADMINISTRATOR' ? 'Unassigned' : 'Select an assignee…'}</option>
+                      : null}
                     {ticket.assignee && !staff.some((s) => s.id === ticket.assignee!.id) && (
                       <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
                     )}
-                    {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    {staff.map((s) => <option key={s.id} value={s.id}>{s.id === ESCALATE_ADMINS_ID ? `⤴ Escalate to ${s.name}` : s.name}</option>)}
                   </select>
                 </label>
                 <GlowButton className="w-full py-1.5 text-xs" disabled={!canEdit || !manageDirty || patchMut.isPending} loading={patchMut.isPending}
