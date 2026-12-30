@@ -27,7 +27,9 @@ const BRIDGED_PASSWORD = '__sso_bridged__';
 // scope+email → ticketing Users.id (avoids an upsert on every request). Keyed by
 // DB scope too: the SAME email maps to DIFFERENT Users.id rows in the shared vs
 // admin ticket stores, so the caches must never collide.
-const cache = new Map<string, string>();
+// Remembers the role too: a promotion/demotion must reach the ticket-store row,
+// which a bare id cache skipped until the next API restart.
+const cache = new Map<string, TicketActor>();
 
 function splitName(name: string): { firstName: string; lastName: string } {
   const parts = name.trim().split(/\s+/);
@@ -59,7 +61,7 @@ export async function resolveTicketActor(b2bUserId: string, platformRole: Role):
   // row depending on which store the current AsyncLocalStorage scope selects.
   const cacheKey = `${getTicketDbScope()}:${email}`;
   const cached = cache.get(cacheKey);
-  if (cached) return { id: cached, role };
+  if (cached?.role === role) return cached;
 
   const { firstName, lastName } = splitName(b2bUser.name);
   const row = await getTicketDb().users.upsert({
@@ -68,8 +70,9 @@ export async function resolveTicketActor(b2bUserId: string, platformRole: Role):
     update: { role, firstName, lastName, lastLogin: new Date() },
     select: { id: true },
   });
-  cache.set(cacheKey, row.id);
-  return { id: row.id, role };
+  const actor = { id: row.id, role };
+  cache.set(cacheKey, actor);
+  return actor;
 }
 
 // ─── Reverse bridge: ticketing Users.id → BanihalOrb account ───────────────────

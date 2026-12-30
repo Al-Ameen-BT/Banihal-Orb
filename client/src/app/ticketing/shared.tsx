@@ -461,8 +461,9 @@ const ROLE_FIELDS: Record<Role, FormField[]> = {
 // name — so "Al Ameen N R · admin" next to a B2B ADMINISTRATOR reads as a contradiction.
 // Administrators therefore see plain names; org-level pools keep the role, where it maps
 // straight onto the platform role and is worth showing.
-export function staffLabel(s: { name: string; role: string }, viewerRole?: Role): string {
-  return viewerRole === 'ADMINISTRATOR' ? s.name : `${s.name} · ${s.role}`;
+export function staffLabel(s: { name: string; role: string; title?: string }, viewerRole?: Role): string {
+  // Org pools carry `title` (Org admin / Employee…), never the internal manager/developer.
+  return viewerRole === 'ADMINISTRATOR' ? s.name : `${s.name} · ${s.title ?? s.role}`;
 }
 
 // The only place a field's width is decided. Everything unlisted is half-width.
@@ -944,7 +945,7 @@ export function useTicketProjects(enabled = true) {
   });
 }
 
-export interface TicketAssignee { id: string; name: string; email: string; role: string }
+export interface TicketAssignee { id: string; name: string; email: string; role: string; title?: string }
 
 export function useTicketAssignees(enabled = true) {
   return useQuery<TicketAssignee[]>({

@@ -536,11 +536,15 @@ export async function listStaff(opts?: { includeAdmins?: boolean }): Promise<Arr
 // staff — everyone else has no business being in the pool. Platform administrators
 // (role 'admin') stay excluded exactly as listStaff excludes them: they live in the
 // isolated admin store, not in a client org's roster.
-export async function listOrgStaff(b2bCustomerId: string): Promise<Array<{ id: string; name: string; email: string; role: string }>> {
+export async function listOrgStaff(b2bCustomerId: string): Promise<Array<{ id: string; name: string; email: string; role: string; title: string }>> {
   const orgUsers = await prisma.user.findMany({
     where: { customerId: b2bCustomerId },
-    select: { id: true, email: true },
+    select: { id: true, email: true, role: true, orgRole: { select: { name: true } } },
   });
+  // `title` is what org users recognise (Org admin / the role title platform staff set,
+  // e.g. Employee); `role` stays the ticket-store role (manager/developer) for callers that use it.
+  const defaultTitle = (await prisma.orgRole.findFirst({ where: { customerId: b2bCustomerId, isDefault: true }, select: { name: true } }))?.name ?? 'Member';
+  const titleOf = new Map(orgUsers.map((u) => [u.email.toLowerCase(), u.role === 'ORG_ADMIN' ? 'Org admin' : u.orgRole?.name ?? defaultTitle]));
   const emails = orgUsers.map((u) => u.email.toLowerCase()).filter(Boolean);
   if (!emails.length) return [];
 
@@ -554,7 +558,7 @@ export async function listOrgStaff(b2bCustomerId: string): Promise<Array<{ id: s
     select: { id: true, firstName: true, lastName: true, email: true, role: true },
     orderBy: [{ firstName: 'asc' }],
   });
-  return rows.map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim(), email: u.email, role: u.role as string }));
+  return rows.map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim(), email: u.email, role: u.role as string, title: titleOf.get(u.email.toLowerCase()) ?? 'Member' }));
 }
 
 // When a B2B account is deleted the ticket stores keep the bridged Users row (it is

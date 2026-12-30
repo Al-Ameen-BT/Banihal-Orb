@@ -329,7 +329,7 @@ export async function deleteSla(req: Request, res: Response, next: NextFunction)
 // the top; regular users never see it. The cache key carries role AND org id,
 // or a warm entry from org A would be served to org B.
 // Also the server-side allowlist for org assignments (assertOrgAssignee).
-function orgAssigneePool(req: Request): Promise<Array<{ id: string; name: string; email: string; role: string }>> {
+function orgAssigneePool(req: Request): Promise<Array<{ id: string; name: string; email: string; role: string; title?: string }>> {
   return cached(cacheKey('assignees', req.user.role, req.user.customerId ?? 'none'), TTL.reference, async () => {
     const staff = req.user.customerId ? await db.listOrgStaff(req.user.customerId) : [];
     if (req.user.role !== 'ORG_ADMIN') return staff;
@@ -370,8 +370,9 @@ export async function listAssignees(req: Request, res: Response, next: NextFunct
     // their ticket-store row or the platform hid them from the list.
     const me = await actor(req);
     if (!pool.some((p) => p.id === me.id)) {
-      const self = await prisma.user.findUnique({ where: { id: req.user.userId }, select: { name: true, email: true } });
-      if (self) pool = [...pool, { id: me.id, name: self.name, email: self.email, role: me.role }];
+      const self = await prisma.user.findUnique({ where: { id: req.user.userId }, select: { name: true, email: true, orgRole: { select: { name: true } } } });
+      const title = req.user.role === 'ORG_ADMIN' ? 'Org admin' : self?.orgRole?.name ?? 'Member';
+      if (self) pool = [...pool, { id: me.id, name: self.name, email: self.email, role: me.role, title }];
     }
     res.json({ assignees: pool });
   } catch (err) { next(err); }
