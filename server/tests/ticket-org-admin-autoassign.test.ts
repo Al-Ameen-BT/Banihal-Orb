@@ -6,10 +6,8 @@ import { prisma } from '../src/config/database';
 import { adminTicketPrisma } from '../src/config/ticketDatabase';
 
 // Auto-assignment of organization-member tickets:
-//   - a USER-created ticket (their org role must grant tickets.create) is stored UNASSIGNED with a pending:org-admin label and
-//     notifies the organization's admins ("ticket notification");
-//   - the first ORG_ADMIN to OPEN the ticket (list click or notification deep link)
-//     claims it — the lazy "auto-assign to the org admin" contract;
+//   - a USER-created ticket (their org role must grant tickets.create) is assigned to
+//     the org's admin at creation; org tickets can never be unassigned;
 //   - an escalated ticket is ASSIGNED to the first active platform ADMINISTRATOR
 //     ("Banihal Support") instead of being left for a manual claim.
 
@@ -21,7 +19,7 @@ async function grantTicketCreate(orgId: string, userId: string) {
 
 const ready = ticketTestDbReady();
 describe.skipIf(!ready)(`org-admin auto-assignment${ready ? '' : ` (SKIPPED: ${ticketDbSkipReason()})`}`, () => {
-  it('member-created ticket is unassigned, notified to the org admin, and claimed on first open', async () => {
+  it('member ticket is assigned to the org admin at creation; org tickets never go unassigned', async () => {
     const now = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const org = await createTestOrg(`Auto Assign Org ${now}`);
 
@@ -37,38 +35,28 @@ describe.skipIf(!ready)(`org-admin auto-assignment${ready ? '' : ` (SKIPPED: ${t
     const mc = await loginAs(member.email);
 
     const res = await request(app).post('/api/ticketing/tickets').set('Cookie', mc).send({
-      title: 'Awaiting org admin', description: 'test', projectId: proj.body.id,
+      title: 'Goes to org admin', description: 'test', projectId: proj.body.id,
     });
     expect(res.status).toBe(201);
     const ticketId = res.body.id as string;
-    expect(res.body.assignee, 'a plain member ticket starts UNASSIGNED').toBeNull();
-    expect(res.body.labels).toContain('pending:org-admin');
+    expect(res.body.labels).not.toContain('pending:org-admin');
 
-    // The "ticket notification": the org admin got an in-app row deep-linked to it.
-    const notice = await prisma.notification.findFirst({
-      where: { userId: admin.id, entityId: ticketId, kind: 'ticket_pending_org_admin' },
-    });
-    expect(notice, 'the org admin must be notified of the pending ticket').toBeDefined();
-    expect(notice!.url).toContain(ticketId);
-
-    // Opening it as a plain member does NOT claim it.
-    const memberOpen = await request(app).get(`/api/ticketing/tickets/${ticketId}`).set('Cookie', mc).expect(200);
-    expect(memberOpen.body.assignee, 'a plain member must not claim the ticket').toBeNull();
-
-    // The org admin's bridged ticket-store id (their own row in the org assignee pool).
     const pool = (await request(app).get('/api/ticketing/assignees').set('Cookie', ac).expect(200)).body.assignees as Array<{ id: string; email: string }>;
     const adminTicketUser = pool.find((a) => a.email === admin.email);
     expect(adminTicketUser, 'the org admin must be in the org assignee pool').toBeDefined();
+    expect(res.body.assignee?.id, 'a member ticket goes straight to the org admin').toBe(adminTicketUser!.id);
 
-    // Claim-on-open: the first ORG_ADMIN who opens it takes it.
-    const opened = await request(app).get(`/api/ticketing/tickets/${ticketId}`).set('Cookie', ac).expect(200);
-    expect(opened.body.assignee).not.toBeNull();
-    expect(opened.body.assignee.id).toBe(adminTicketUser!.id);
-    expect(opened.body.labels).not.toContain('pending:org-admin');
+    // A member cannot route a ticket outside their org's pool (e.g. to a platform admin).
+    const outside = await request(app).post('/api/ticketing/tickets').set('Cookie', mc).send({
+      title: 'Sneaky', description: 'test', projectId: proj.body.id, assigneeId: 'not-in-my-org',
+    });
+    expect(outside.status).toBe(403);
+    expect(outside.body.code).toBe('ASSIGNEE_NOT_ALLOWED');
 
-    // Re-opening does not disturb the assignment.
-    const reopened = await request(app).get(`/api/ticketing/tickets/${ticketId}`).set('Cookie', ac).expect(200);
-    expect(reopened.body.assignee.id).toBe(adminTicketUser!.id);
+    // Nobody on the org side can clear the assignee.
+    const cleared = await request(app).patch(`/api/ticketing/tickets/${ticketId}`).set('Cookie', ac).send({ assigneeId: null });
+    expect(cleared.status).toBe(400);
+    expect(cleared.body.code).toBe('ASSIGNEE_REQUIRED');
   });
 
   it('escalated copy is assigned to the first active platform administrator', async () => {

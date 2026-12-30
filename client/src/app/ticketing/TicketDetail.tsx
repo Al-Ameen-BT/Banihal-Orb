@@ -35,9 +35,11 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
   const { data: projects = [] } = useTicketProjects();
   const { data: staff = [] } = useTicketAssignees();
 
+  const toast = useToast();
   const mut = useMutation({
     mutationFn: (payload: unknown) => ticketingApi.updateTicket(ticket.id, payload),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['ticketing'] }); },
+    onError: (e: unknown) => toast((e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not save the ticket.', 'error'),
   });
 
   const dirty = status !== ticket.status || priority !== ticket.priority
@@ -62,7 +64,8 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
         <label className="block">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Assignee</span>
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input !py-1.5 text-xs">
-            <option value="">Unassigned</option>
+            {/* Org tickets always have an assignee: "Unassigned" only labels an old ticket that has none. */}
+            {!ticket.assignee && <option value="" disabled>Unassigned</option>}
             {ticket.assignee && !staff.some((s) => s.id === ticket.assignee!.id) && (
               <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
             )}
@@ -93,7 +96,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
   const qc = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, hasFeature } = useAuth();
   const [comment, setComment] = useState('');
   const [files, setFiles] = useState<FileList | null>(null);
   // Ids chosen from the @ picker. Sent alongside the comment; the server re-checks
@@ -115,10 +118,11 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
   // the ticket (QuickEdit, attachment upload) is gated on this.
   const canEdit = useCanEditTicket(ticket, user);
 
-  // Escalation (ORG_ADMIN only): route the ticket to the ADMINISTRATOR group — the
-  // org-admin selects the assignee as "Administrator" (no individual names), then
-  // escalates. Only offered on UNCLOSED, not-yet-escalated tickets.
-  const isOrgAdmin = user?.role === 'ORG_ADMIN';
+  // Escalation to Banihal Support: whoever the platform allows for this org (org admins
+  // unless switched off, members whose role grants tickets.escalate). Only offered on
+  // UNCLOSED, not-yet-escalated tickets; everyone on the org side sees the escalated badge.
+  const isOrgSide = user?.role !== 'ADMINISTRATOR';
+  const canEscalate = isOrgSide && hasFeature('tickets.escalate');
   const [escalateTo, setEscalateTo] = useState('');
 
   const commentMut = useMutation({
@@ -230,7 +234,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
 
             {/* Sidebar */}
             <div className="p-6 space-y-5 bg-slate-50/40">
-              {isOrgAdmin && (
+              {isOrgSide && (
                 ticket.labels.includes('escalated') ? (
                   <div className="rounded-xl bg-amber-50 ring-1 ring-amber-200/70 px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-amber-700">
                     <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -238,7 +242,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
                     </svg>
                     Escalated to Banihal Technologies
                   </div>
-                ) : ticket.status === 'completed' ? null : (
+                ) : ticket.status === 'completed' || ticket.status === 'declined' || !canEscalate ? null : (
                   <div className="rounded-xl bg-white ring-1 ring-slate-200/70 p-3.5 space-y-2">
                     <p className="eyebrow">Escalate</p>
                     <label className="block">

@@ -15,7 +15,6 @@ const router = Router();
 // analytics while every mutation below returns PERMISSION_DENIED.
 const staffRead  = [requireRole('ORG_ADMIN', 'ADMINISTRATOR'), requirePermissionIfPlatform('tickets.view')];
 const staffWrite = [requireRole('ORG_ADMIN', 'ADMINISTRATOR'), requirePermissionIfPlatform('tickets.write')];
-const onlyOrgAdmin = requireRole('ORG_ADMIN');                  // escalation is an org-side action
 const adminStore = requirePermission('ticket.store.admin');     // platform admin store
 
 // Scope every ticketing request to a store by the caller's PERMISSION, not their
@@ -74,7 +73,9 @@ router.get('/my-updates', ticketingController.myUpdates);
 
 // Escalation — ORG_ADMIN copies an unclosed client (b2b_ticket) ticket into the
 // ADMINISTRATOR store, routed to the administrator group (unassigned, notify-all).
-router.post('/tickets/:id/escalate', onlyOrgAdmin, ticketingController.escalateTicket);
+// Who may escalate is per org, set by platform staff: org admins unless the org's
+// switch is off, members only when their org role grants tickets.escalate.
+router.post('/tickets/:id/escalate', requireRole('USER', 'ORG_ADMIN'), requireOrgFeature('tickets.escalate'), ticketingController.escalateTicket);
 
 // Admin-store only: its client pool (New Ticket form's client picker).
 router.get('/customers', adminStore, ticketingController.listCustomers);

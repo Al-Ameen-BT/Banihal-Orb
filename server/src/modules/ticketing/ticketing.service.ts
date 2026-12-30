@@ -106,11 +106,9 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
   // SLA: first active org-specific SLA matching the ticket priority, or global fallback.
   const slaId = await db.findActiveSlaIdByPriority(input.priority, b2bCustomerId);
 
-  // A plain organization member's ticket is routed to its ORG ADMIN — LAZILY. The
-  // ticket is stored UNASSIGNED with the `pending:org-admin` label, and the first
-  // org admin who opens it (from the ticket list or its notification) claims it in
-  // getTicket. Round-robin is bypassed for these: they already have a designated
-  // taker, and an explicit assignee the user picked always wins over both.
+  // Legacy: member tickets used to be stored UNASSIGNED with `pending:org-admin` and
+  // claimed on open. The controller now assigns them to an org admin at creation, so
+  // this only fires for a direct service call without an assignee.
   const pendingOrgAdmin = creatorRole === 'USER' && Boolean(b2bCustomerId) && !input.assigneeId;
 
   // Round-robin: only when no explicit assignee and the project enables it.

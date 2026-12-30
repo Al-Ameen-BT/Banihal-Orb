@@ -41,6 +41,12 @@ describe('resolveOrgPermissions', () => {
     expect(resolveOrgPermissions({ role: 'USER', ...none, rolePermissions: ['chat', 'services'], disabledFeatures: ['chat'] }))
       .toEqual(['services']);
   });
+  it('escalation: org admins by default, members only through a role, nobody once the org switch is off', () => {
+    expect(resolveOrgPermissions({ role: 'ORG_ADMIN', ...none })).toContain('tickets.escalate');
+    expect(resolveOrgPermissions({ role: 'USER', ...none })).not.toContain('tickets.escalate');
+    expect(resolveOrgPermissions({ role: 'USER', ...none, rolePermissions: ['tickets.escalate'] })).toEqual(['tickets.escalate']);
+    expect(resolveOrgPermissions({ role: 'ORG_ADMIN', ...none, disabledFeatures: ['tickets.escalate'] })).not.toContain('tickets.escalate');
+  });
   it('drops keys the code no longer knows', () => {
     expect(resolveOrgPermissions({ role: 'USER', ...none, rolePermissions: ['chat', 'retired.key'] })).toEqual(['chat']);
   });
