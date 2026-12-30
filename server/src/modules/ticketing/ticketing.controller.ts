@@ -386,9 +386,20 @@ export async function listCustomers(_req: Request, res: Response, next: NextFunc
 
 // Mention candidates for the @ picker — PLATFORM USERS ONLY (both stores). Filtered
 // downstream by the platform email join, so this never leaks native ticketing staff.
-export async function listMentionCandidates(_req: Request, res: Response, next: NextFunction): Promise<void> {
+// Org callers may only @mention people in their own organization. The shared store
+// spans every tenant, so the platform-wide list handed every org's names and emails
+// to any member, and let them notify another org's users.
+function orgMentionPool(req: Request): Promise<Array<{ id: string; name: string; email: string }>> {
+  return cached(cacheKey('mention-candidates', 'org', req.user.customerId), TTL.reference, async () =>
+    (await db.listOrgStaff(req.user.customerId)).map(({ id, name, email }) => ({ id, name, email })));
+}
+
+export async function listMentionCandidates(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.json({ candidates: await cached(cacheKey('mention-candidates'), TTL.reference, () => listPlatformMentionCandidates()) });
+    const candidates = req.user.role === 'ADMINISTRATOR'
+      ? await cached(cacheKey('mention-candidates'), TTL.reference, () => listPlatformMentionCandidates())
+      : await orgMentionPool(req);
+    res.json({ candidates });
   } catch (err) { next(err); }
 }
 
@@ -504,14 +515,19 @@ export async function getComments(req: Request, res: Response, next: NextFunctio
 }
 export async function addComment(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { content, mentions } = AddCommentSchema.parse(req.body);
+    const { content, mentions: requested } = AddCommentSchema.parse(req.body);
     await service.assertTicketAccess(await service.ticketAccessScope(req.user), req.params['id']!);
+    let mentions = requested ?? [];
+    if (req.user.role !== 'ADMINISTRATOR' && mentions.length) {
+      const allowed = new Set((await orgMentionPool(req)).map((c) => c.id));
+      mentions = mentions.filter((id) => allowed.has(id)); // never notify another org
+    }
     const me = await actor(req);
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     // actorB2bUserId is carried down because a Notification records who caused it
     // in MAIN-database ids, while everything else on this path is ticket-store ids.
     const comments = await service.addComment(me.id, req.params['id']!, content, files, {
-      mentions: mentions ?? [],
+      mentions,
       actorB2bUserId: req.user.userId,
     });
     res.status(201).json({ comments });

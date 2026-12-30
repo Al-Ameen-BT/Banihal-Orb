@@ -107,10 +107,10 @@ const ACTION_LABEL: Record<string, { label: string; cls: string; icon: string }>
   CUSTOMER_CREATED:                    { label: 'Org created',      cls: 'text-indigo-700 bg-indigo-50',   icon: '＋' },
   USER_REGISTERED:                     { label: 'User registered',  cls: 'text-cyan-700 bg-cyan-50',       icon: '★' },
   ADMIN_PASSWORD_RESET:                { label: 'Password reset',   cls: 'text-amber-700 bg-amber-50',     icon: '🔑' },
-  ADMINISTRATOR_SADMIN_PASSWORD_RESET: { label: 'Sadmin pwd reset', cls: 'text-amber-700 bg-amber-50',     icon: '🔑' },
+  ADMINISTRATOR_SADMIN_PASSWORD_RESET: { label: 'Staff password reset', cls: 'text-amber-700 bg-amber-50',     icon: '🔑' },
   ADMIN_USER_UPDATE:                   { label: 'User updated',     cls: 'text-brand-700 bg-brand-50',     icon: '✎' },
-  ADMINISTRATOR_SADMIN_UPDATE:         { label: 'Sadmin updated',   cls: 'text-brand-700 bg-brand-50',     icon: '✎' },
-  ADMINISTRATOR_SADMIN_REMOVE:         { label: 'Sadmin removed',   cls: 'text-red-700 bg-red-50',         icon: '🗑' },
+  ADMINISTRATOR_SADMIN_UPDATE:         { label: 'Staff updated',    cls: 'text-brand-700 bg-brand-50',     icon: '✎' },
+  ADMINISTRATOR_SADMIN_REMOVE:         { label: 'Staff removed',    cls: 'text-red-700 bg-red-50',         icon: '🗑' },
   ADMIN_USER_REMOVE:                   { label: 'User removed',     cls: 'text-red-700 bg-red-50',         icon: '🗑' },
   USER_REMOVED:                        { label: 'User removed',     cls: 'text-red-700 bg-red-50',         icon: '🗑' },
 };
@@ -382,7 +382,7 @@ export default function UsersPage() {
                 provider's own org here would misdescribe the tiles below it. */}
             <PageHeader eyebrow="Identity" title="Users" icon={icons.users}
               subtitle={isPlatformAdmin
-                ? 'Every account on the platform — provider staff and client organizations'
+                ? 'Your platform staff, their roles and recent activity. Client accounts are under Clients.'
                 : org ? <>Manage team members in <span className="font-semibold text-slate-700">{org.name}</span></> : undefined} />
 
             {/* Summary tiles. Platform staff get PLATFORM-WIDE counts — the
@@ -410,7 +410,7 @@ export default function UsersPage() {
                 <h2 className="text-base font-semibold text-slate-900 mb-4">Security Settings</h2>
                 <div className="card px-5">
                   <div className="divide-y divide-slate-100">
-                    <Toggle label="MFA Required" description="Require MFA for all team members" enabled={org.mfaRequired} onChange={(v) => secMutation.mutate({ mfaRequired: v })} disabled={secMutation.isPending} />
+                    <Toggle label="MFA required" description={isPlatformAdmin ? 'Every platform staff account must use two-factor authentication to sign in' : 'Every member of your organization must use two-factor authentication to sign in'} enabled={org.mfaRequired} onChange={(v) => secMutation.mutate({ mfaRequired: v })} disabled={secMutation.isPending} />
                   </div>
                 </div>
               </motion.div>
@@ -532,13 +532,13 @@ export default function UsersPage() {
                   </div>
                 )}
 
-                {/* User Roles */}
+                {/* Platform staff */}
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">User Roles</h2>
-                  <p className="text-sm text-slate-500 mb-4">Your own staff and the platform role each of them holds. Client organizations live under Clients.</p>
+                  <h2 className="text-base font-semibold text-slate-900">Platform staff</h2>
+                  <p className="text-sm text-slate-500 mb-4">Each person&apos;s platform role decides what they can see and change.</p>
                   <div className="card overflow-hidden">
                     <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
-                      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Platform staff</span>
+                      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Accounts</span>
                       <span className="text-xs text-slate-400 tabular-nums">
                         {directory.length} {directory.length === 1 ? 'person' : 'people'}
                       </span>
@@ -577,16 +577,13 @@ export default function UsersPage() {
                                       )}
                                   </div>
                                   <p className="text-xs text-slate-400 truncate">{u.email}</p>
+                                  <p className="text-[11px] text-slate-400">{u.lastLoginAt ? `Signed in ${lastLogin}` : 'Never signed in'}</p>
                                 </div>
                                 {/* Actions. The role control used to be a 10px
                                     unlabelled <select> stacked under the org
                                     name — it read as metadata, not as the
                                     permission-granting control it is. */}
                                 <div className="flex items-center gap-4 flex-shrink-0">
-                                  <div className="text-right hidden sm:block">
-                                    <p className="text-xs font-mono text-slate-500">{lastLogin}</p>
-                                    <p className="text-[11px] text-slate-400 truncate max-w-[140px]" title={u.customer.name}>{u.customer.name}</p>
-                                  </div>
 
                                   {u.role === 'ADMINISTRATOR' && (
                                     <div className="w-[170px]">
@@ -646,9 +643,9 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                {/* Sadmin Activity */}
+                {/* Staff activity */}
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900 mb-4">Sadmin Activity</h2>
+                  <h2 className="text-base font-semibold text-slate-900 mb-4">Staff activity</h2>
                   <div className="card overflow-hidden">
                     <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Recent actions · live</span>
@@ -658,7 +655,7 @@ export default function UsersPage() {
                       {activityLoading ? (
                         <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <ShimmerRow key={i} />)}</div>
                       ) : !activity?.length ? (
-                        <p className="px-5 py-10 text-center text-sm text-slate-400">No activity yet. Sadmin login/logout events will appear here.</p>
+                        <p className="px-5 py-10 text-center text-sm text-slate-400">No activity yet. Staff sign-ins and account changes will appear here.</p>
                       ) : (
                         <ul className="divide-y divide-slate-50">
                           {activity.map((entry) => {

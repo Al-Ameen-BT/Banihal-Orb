@@ -13,7 +13,11 @@ vi.mock('../src/modules/ticketing/ticketing.service', () => ({
   ticketAccessScope: vi.fn(async () => null),
   assertTicketAccess: vi.fn(async () => undefined),
   projectOwnerFor: vi.fn(() => null),
+  addComment: vi.fn(async (_me: string, _t: string, _c: string, _f: unknown, extras: { mentions: string[] }) => { mentioned.push(...extras.mentions); return []; }),
 }));
+const mentioned: string[] = [];
+const platformMentionList = vi.fn(async () => [{ id: 'other-org-user', name: 'X', email: 'x@other' }]);
+vi.mock('../src/modules/ticketing/services/mentionCandidates', () => ({ listMentionCandidates: () => platformMentionList() }));
 vi.mock('../src/modules/ticketing/ticketing.client', async () => ({
   listOrgStaff: vi.fn(async () => [{ id: COLLEAGUE, name: 'C', email: 'c@x', role: 'developer' }]),
   getTicketCore: vi.fn(async () => ({ reporterId: 'me', assigneeId: COLLEAGUE, labels: [], status: 'todo' })),
@@ -42,7 +46,7 @@ async function call(fn: (req: never, res: never, next: never) => Promise<void>, 
 }
 const ticket = { title: 'T', description: 'd', projectId: '11111111-1111-1111-1111-111111111111' };
 
-beforeEach(() => { created.length = 0; updated.length = 0; perms = ['tickets.escalate']; });
+beforeEach(() => { created.length = 0; updated.length = 0; mentioned.length = 0; perms = ['tickets.escalate']; platformMentionList.mockClear(); });
 
 describe('org ticket assignment', () => {
   it('assigns a member ticket to the org admin at creation', async () => {
@@ -93,5 +97,16 @@ describe('org ticket assignment', () => {
     expect(await call(ctrl.updateTicket, 'ORG_ADMIN', { assigneeId: PLATFORM_ADMIN })).toEqual({ status: 403, code: 'ASSIGNEE_NOT_ALLOWED' });
     expect(updated).toHaveLength(0);
     expect((await call(ctrl.updateTicket, 'ORG_ADMIN', { status: 'in_progress' })).status).toBe(200);
+  });
+
+  it('org users can only @mention people in their own organization', async () => {
+    let body: { candidates: Array<{ id: string }> } | undefined;
+    const req = { user: { userId: 'me', role: 'USER', customerId: 'org-a' } };
+    await ctrl.listMentionCandidates(req as never, { json: (b: typeof body) => { body = b; } } as never, (() => undefined) as never);
+    expect(body!.candidates.map((c) => c.id)).toEqual([COLLEAGUE]);
+    expect(platformMentionList).not.toHaveBeenCalled();
+
+    expect((await call(ctrl.addComment, 'USER', { content: 'hi', mentions: [COLLEAGUE, PLATFORM_ADMIN] })).status).toBe(201);
+    expect(mentioned).toEqual([COLLEAGUE]); // the other org's id is dropped, not notified
   });
 });

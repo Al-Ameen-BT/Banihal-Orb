@@ -49,7 +49,8 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
   return (
     <div className="rounded-xl bg-slate-50 ring-1 ring-slate-200/70 p-3.5 space-y-3">
       <p className="eyebrow">Manage</p>
-      <div className="grid grid-cols-2 gap-3">
+      {/* One column: at half width this narrow sidebar cut values off ("Comp", "Aksha"). */}
+      <div className="grid gap-3">
         <label className="block">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Status</span>
           <select value={status} onChange={(e) => setStatus(e.target.value as TicketStatus)} className="input !py-1.5 text-xs">
@@ -62,8 +63,7 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
             {PRIORITY_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </select>
         </label>
-        {/* Names get cut off at half width in this narrow column, so these two take a full row each. */}
-        <label className="block col-span-2">
+        <label className="block">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Assignee</span>
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input !py-1.5 text-xs">
             {/* Org tickets always have an assignee: an old ticket without one must be given one. */}
@@ -76,7 +76,7 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
             ))}
           </select>
         </label>
-        <label className="block col-span-2">
+        <label className="block">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Project</span>
           <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="input !py-1.5 text-xs">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -222,7 +222,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
                     onChange={setComment}
                     candidates={mentionCandidates ?? []}
                     onMentionsChange={setMentions}
-                    placeholder="Add a comment… use @ to mention a platform colleague"
+                    placeholder={user?.role === 'ADMINISTRATOR' ? 'Add a comment… use @ to mention a platform colleague' : 'Add a comment… use @ to mention someone in your organization'}
                   />
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-slate-500 cursor-pointer hover:text-slate-700 inline-flex items-center gap-1">
@@ -272,7 +272,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
                   ...(ticket.escalatedAt ? [['Escalated', fmtDateTime(ticket.escalatedAt)]] : []),
                   ['First response', ticket.firstResponseAt ? fmtDateTime(ticket.firstResponseAt) : '—'],
                   ...(ticket.status === 'completed' ? [['Resolved', ticket.resolvedAt ? fmtDateTime(ticket.resolvedAt) : '—']] : [])] as [string, string][]).map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2"><span className="text-slate-400">{k}</span><span className="font-medium text-slate-700 text-right truncate">{v}</span></div>
+                  <div key={k} className="flex justify-between gap-3"><span className="text-slate-400 whitespace-nowrap">{k}</span><span className="min-w-0 font-medium text-slate-700 text-right break-words">{v}</span></div>
                 ))}
               </div>
 
