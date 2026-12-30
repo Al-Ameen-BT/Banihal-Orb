@@ -61,6 +61,7 @@ router.get('/tickets/:id/comments', ticketingController.getComments);
 // two words and makes the store selection unconditional.
 router.post('/tickets/:id/comments', upload.array('files', 5), scopeStore, ticketingController.addComment);
 router.get('/tickets/:id/activity', ticketingController.getActivity);
+router.get('/tickets/:id/path', ticketingController.getTicketPath);
 router.get('/tickets/:id/attachments', ticketingController.getTicketAttachments);
 router.post('/tickets/:id/attachments', upload.array('files', 5), scopeStore, ticketingController.uploadTicketAttachments);
 router.get('/attachments/:id/download', ticketingController.downloadAttachment);

@@ -296,6 +296,7 @@ export const ticketingApi = {
   // browser set multipart/form-data with its own boundary.
   addComment: (id: string, form: FormData) => api.post(`/ticketing/tickets/${id}/comments`, form, MULTIPART),
   getActivity: (id: string) => api.get(`/ticketing/tickets/${id}/activity`),
+  getTicketPath: (id: string) => api.get(`/ticketing/tickets/${id}/path`),
   // Cross-ticket activity feed (Activity Log tab). Scoped server-side to the caller's
   // own ticket store and organization.
   listActivityLog: (params?: Record<string, unknown>) => api.get('/ticketing/activity', { params }),

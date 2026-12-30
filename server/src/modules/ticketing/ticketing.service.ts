@@ -194,6 +194,9 @@ export async function createTicket(actorId: string, input: CreateTicketInput, b2
 
   if (settingsToPersist) await db.setProjectSettings(input.projectId, settingsToPersist);
   await db.writeActivity({ type: 'created', ticketId, userId: actorId, description: `Created ${base.title}` });
+  if (assigneeId) {
+    await db.writeActivity({ type: 'assigned', ticketId, userId: actorId, field: 'assigneeId', newValue: assigneeId, description: 'Assigned when the ticket was created' });
+  }
 
   const ticket = (await db.getTicketById(ticketId))!;
   // Assigned at creation (explicitly or by round-robin) → tell the assignee.

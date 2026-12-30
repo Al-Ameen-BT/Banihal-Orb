@@ -290,6 +290,13 @@ export interface NotificationDTO {
   createdAt: string;
 }
 
+/** One step of who created, held and escalated a ticket. person null = unassigned. */
+export interface TicketPathStep {
+  kind: 'created' | 'assigned' | 'escalated';
+  person: { name: string; role: string | null } | null;
+  at: string;
+}
+
 export interface TicketActivity {
   id: string;
   type: string;

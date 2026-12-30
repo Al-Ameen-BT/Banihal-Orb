@@ -9,7 +9,7 @@ import GlowButton from '@/components/ui/GlowButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
-import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, PersonRef, TicketSla } from '@/lib/schemas';
+import type { TicketDTO, TicketProject, TicketStatus, TicketPriority, TicketType, SlaStatus, SlaEvaluation, Role, PersonRef, TicketSla, TicketPathStep } from '@/lib/schemas';
 
 // ─── Option sets ──────────────────────────────────────────────────────────────
 export const TICKET_TYPES: { value: TicketType; label: string }[] = [
@@ -206,6 +206,39 @@ export function OrgNumberTag({ ticket }: { ticket: Pick<TicketDTO, 'labels'> }) 
   return n ? (
     <span className="font-mono text-[10px] font-bold text-amber-800 bg-amber-100 ring-1 ring-inset ring-amber-600/30 px-2 py-0.5 rounded">Org #{n}</span>
   ) : null;
+}
+const PATH_ROLE: Record<string, string> = { admin: 'Banihal Technologies', manager: 'Organization Admin', developer: 'User' };
+/** Who created the ticket, who it went to and who escalated it, oldest first. */
+export function TicketPath({ ticket }: { ticket: Pick<TicketDTO, 'id' | 'updatedAt'> }) {
+  // updatedAt in the key: opening a ticket can assign it, which must show up here.
+  const { data: path, isError } = useQuery<TicketPathStep[]>({
+    queryKey: ['ticketing', 'path', ticket.id, ticket.updatedAt],
+    queryFn: () => ticketingApi.getTicketPath(ticket.id).then((r) => (r.data as { path: TicketPathStep[] }).path),
+  });
+  return (
+    <div>
+      <p className="eyebrow mb-1.5">Ticket path</p>
+      {isError ? <p className="text-xs text-red-600">The ticket path could not be loaded.</p>
+        : !path ? <p className="text-xs text-slate-400">Loading…</p> : (
+          <ol className="space-y-1 text-xs text-slate-600">
+            {path.map((s, i) => (
+              <li key={i} className="break-words">
+                {i > 0 && <span aria-hidden="true" className="text-slate-400">→ </span>}
+                {!s.person ? 'Unassigned' : (
+                  <>
+                    {s.kind === 'created' ? 'Created by' : s.kind === 'escalated' ? 'Escalated by' : 'Assigned to'}{' '}
+                    <span className="font-semibold text-slate-800">{s.person.name}</span>
+                    {s.person.role && PATH_ROLE[s.person.role] && ` (${PATH_ROLE[s.person.role]})`}
+                    {s.kind === 'escalated' && ' to Banihal Technologies'}
+                  </>
+                )}
+                <span className="text-slate-400"> · {fmtDateTime(s.at)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+    </div>
+  );
 }
 export function timeAgo(iso: string): string {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;

@@ -26,7 +26,7 @@ interface Link { scope: TicketDbScope; ticketId: string; reporterId: string }
 
 // Resolve the counterpart of `ticketId` (read in the CURRENT scope), or null when
 // the ticket is not part of an escalation pair.
-async function findLink(ticketId: string): Promise<Link | null> {
+export async function findLink(ticketId: string): Promise<Link | null> {
   const me = await getTicketDb().tickets.findUnique({
     where: { id: ticketId },
     select: { ticketNumber: true, labels: true },

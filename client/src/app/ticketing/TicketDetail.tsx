@@ -9,7 +9,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import {
   StatusBadge, PriorityBadge, SlaBadge, TypeBadge, Avatar, Drawer, Icons,
-  STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDateTime, timeAgo, AttachmentGrid, ACCEPTED_IMAGE_ACCEPT,
+  STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDateTime, TicketPath, timeAgo, AttachmentGrid, ACCEPTED_IMAGE_ACCEPT,
   MentionTextarea, CommentBody, useMentionCandidates, useCanEditTicket,
   useTicketProjects, useTicketAssignees, ESCALATE_ADMINS_ID,
 } from './shared';
@@ -182,6 +182,7 @@ export default function TicketDetail({ ticketId, onClose }: { ticketId: string; 
           <div className="grid grid-cols-1 lg:grid-cols-3">
             {/* Main */}
             <div className="lg:col-span-2 p-6 space-y-6 lg:border-r border-slate-100">
+              <TicketPath ticket={ticket} />
               <div>
                 <p className="eyebrow mb-1.5">Description</p>
                 <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{ticket.description}</p>

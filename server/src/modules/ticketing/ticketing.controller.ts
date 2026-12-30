@@ -8,6 +8,7 @@ import {
 import * as service from './ticketing.service';
 import * as db from './ticketing.client';
 import * as escalation from './services/escalation';
+import { getTicketPath as readTicketPath } from './services/ticketPath';
 import { listAdminAssignees } from './services/adminAssignees';
 import { getAssigneeSettings, dropHiddenStaff } from './services/assigneeSettings';
 import { isReservedLabel, userLabels } from './labels';
@@ -537,6 +538,12 @@ export async function getActivity(req: Request, res: Response, next: NextFunctio
   try {
     await service.assertTicketAccess(await service.ticketAccessScope(req.user), req.params['id']!);
     res.json({ activity: await service.listActivities(req.params['id']!) });
+  } catch (err) { next(err); }
+}
+export async function getTicketPath(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    await service.assertTicketAccess(await service.ticketAccessScope(req.user), req.params['id']!);
+    res.json({ path: await readTicketPath(req.params['id']!) });
   } catch (err) { next(err); }
 }
 /**

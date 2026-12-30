@@ -227,6 +227,9 @@ export async function escalateTicket(
       ...(defaultAssignee ? { assigneeId: defaultAssignee } : {}),
     });
     await db.writeActivity({ type: 'updated', ticketId: sourceTicketId, userId: actor.id, field: 'escalated', newValue: true, description: 'Escalated to Banihal Technologies' });
+    if (defaultAssignee) {
+      await db.writeActivity({ type: 'assigned', ticketId: sourceTicketId, userId: actor.id, field: 'assigneeId', newValue: defaultAssignee, description: 'Assigned to Banihal Technologies on escalation' });
+    }
   });
 
   // Every platform administrator and the support mailbox get the details. Never awaited: the

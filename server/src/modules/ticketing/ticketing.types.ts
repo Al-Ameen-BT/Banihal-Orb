@@ -111,6 +111,14 @@ export interface ActivityDTO {
   createdAt: string;
 }
 
+/** One step of a ticket's origin-to-end path (services/ticketPath.ts). */
+export interface TicketPathStep {
+  kind: 'created' | 'assigned' | 'escalated';
+  /** null = the ticket was unassigned at this step. `role` is the ticket-store staff role. */
+  person: { name: string; role: string | null } | null;
+  at: string;
+}
+
 export interface TicketFilters {
   status?: TicketStatus;
   priority?: TicketPriority;
