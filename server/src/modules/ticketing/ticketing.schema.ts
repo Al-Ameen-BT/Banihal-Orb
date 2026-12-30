@@ -60,7 +60,7 @@ export const CreateTicketSchema = z.object({
   optionalContactPhone: z.string().trim().max(50).nullable().optional(),
   onSiteSupportRequired: z.coerce.boolean().optional(),
   // ORG_ADMIN only: chose the "Banihal Support" (auto-escalation) assignee. The ticket
-  // is created unassigned in the org store, then auto-escalated to the platform
+  // is created in the org store assigned to that org admin, then auto-escalated to the platform
   // administrators' store. Enforced server-side in the controller.
   escalateToAdministrators: z.boolean().optional(),
 

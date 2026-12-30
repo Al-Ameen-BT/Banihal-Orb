@@ -4,11 +4,13 @@
 // have config/permissions.ts. ORG_ADMIN holds every key. Roles are defined and
 // assigned by platform staff (orgs.manage), never by the organization itself.
 //
-// The four feature keys match Customer.disabledFeatures, so a platform-level
+// The feature keys (and tickets.escalate) match Customer.disabledFeatures, so a platform-level
 // switch-off still wins: a feature off for the org is off for every role in it.
 
 export const ORG_PERMISSIONS = [
   { key: 'tickets.create', label: 'Raise tickets',                 builtinDefault: false },
+  // Org admins hold it unless the platform switches it off for the org; members only via a role.
+  { key: 'tickets.escalate', label: 'Escalate to Banihal Support', builtinDefault: false },
   { key: 'chat',           label: 'AI assistant',                  builtinDefault: true },
   { key: 'services',       label: 'Services',                      builtinDefault: true },
   { key: 'credentials',    label: 'Credential deliveries',         builtinDefault: true },

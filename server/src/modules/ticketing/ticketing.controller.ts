@@ -13,12 +13,12 @@ import { getAssigneeSettings, dropHiddenStaff } from './services/assigneeSetting
 import { isReservedLabel, userLabels } from './labels';
 import { listMentionCandidates as listPlatformMentionCandidates } from './services/mentionCandidates';
 import { resolveTicketActor } from './identity';
+import { orgPermissionsFor } from '../org-roles/orgRoles.service';
 import { aggregate } from './services/dashboardAggregate';
 import { cached, cacheKey, TTL, invalidate } from '../../lib/cache';
 import { audit } from '../../lib/audit';
 import { prisma } from '../../config/database';
 import { getTicketDbScope } from '../../config/ticketDatabase';
-import { notify } from '../notifications/notifications.service';
 import { emitOrgTicketEvent } from '../external-api/external-webhooks';
 import type { TicketDTO } from './ticketing.types';
 import type { AuditAction } from '../../config/auditActions';
@@ -115,34 +115,13 @@ const auditTicket = (
 // on submit. Kept in sync with the same id in client/src/app/ticketing/shared.tsx.
 export const ESCALATE_ADMINS_ID = '__escalate_admins__';
 
-// A plain organization member's ticket is created with the pending:org-admin label
-// and NO assignee; this is the "notification" half of the flow — every ORG_ADMIN of
-// the organization gets an in-app row + web push deep-linked to the ticket, and
-// OPENING it fires the auto-assign (see getTicket's claim-on-open). The caller
-// awaits it; the caller's try/catch keeps a notification problem from failing an
-// already-committed ticket creation.
-async function notifyOrgAdminsOfPendingTicket(
-  b2bCustomerId: string | null | undefined,
-  ticket: { id: string; ticketNumber: string; title: string },
-  actorB2bUserId: string,
-): Promise<void> {
-  if (!b2bCustomerId) return;
-  const admins = await prisma.user.findMany({
-    where: { customerId: b2bCustomerId, role: 'ORG_ADMIN' },
-    select: { id: true, customerId: true },
-  });
-  for (const admin of admins) {
-    await notify({
-      userId: admin.id,
-      customerId: admin.customerId,
-      kind: 'ticket_pending_org_admin',
-      title: `${ticket.ticketNumber} needs your review`,
-      body: `${ticket.title} · waiting for your assignment`,
-      url: `/ticketing?ticket=${ticket.id}`,
-      actorId: actorB2bUserId,
-      entityId: ticket.id,
-    });
-  }
+// A member's ticket goes straight to their organization's admin (members get no
+// Assignee field), so no org ticket is ever created unassigned. The longest-standing
+// ORG_ADMIN takes it; bridging gives them a ticket-store row if they have none yet.
+async function orgAdminAssignee(b2bCustomerId: string): Promise<string> {
+  const admin = await prisma.user.findFirst({ where: { customerId: b2bCustomerId, role: 'ORG_ADMIN' }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+  if (!admin) throw Object.assign(new Error('Your organization has no admin to receive this ticket. Contact Banihal Technologies.'), { status: 409, code: 'NO_ORG_ADMIN' });
+  return (await resolveTicketActor(admin.id, 'ORG_ADMIN')).id;
 }
 
 // Member dashboard tiles: org total, org open, and tickets the caller raised.
@@ -213,16 +192,17 @@ export async function createTicket(req: Request, res: Response, next: NextFuncti
     // administrators' store. Restricted to ORG_ADMIN (regular users never get the
     // option, and this is the server-side guard).
     if (input.escalateToAdministrators) {
-      if (req.user.role !== 'ORG_ADMIN') {
+      if (req.user.role !== 'ORG_ADMIN' || !(await orgPermissionsFor(req.user.userId)).includes('tickets.escalate')) {
         throw Object.assign(
-          new Error('Only organization admins can escalate a ticket to administrators.'),
+          new Error('Your account can’t escalate tickets to Banihal Support.'),
           { status: 403, code: 'FORBIDDEN' },
         );
       }
       if (!(await getAssigneeSettings(req.user.customerId!)).escalateOption) {
         throw Object.assign(new Error('Escalating on creation is turned off for your organization.'), { status: 403, code: 'ASSIGNEE_OPTION_DISABLED' });
       }
-      const ticket = await service.createTicket(me.id, { ...input, assigneeId: null }, req.user.customerId, req.user.role);
+      // The org-side copy stays with the org admin who raised it, never unassigned.
+      const ticket = await service.createTicket(me.id, { ...input, assigneeId: me.id }, req.user.customerId, req.user.role);
       await auditTicket(req, 'TICKET_CREATED', ticket);
       await escalation.escalateTicket(req.user.userId, req.user.role, ticket.id);
       // Two rows on purpose: the ticket was raised AND routed to the platform team.
@@ -231,18 +211,12 @@ export async function createTicket(req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    if (req.user.role === 'ORG_ADMIN' && !input.assigneeId) {
-      throw Object.assign(new Error('Choose an assignee for the ticket.'), { status: 400, code: 'ASSIGNEE_REQUIRED' });
-    }
-    const ticket = await service.createTicket(me.id, input, req.user.customerId, req.user.role);
+    let assigneeId = input.assigneeId;
+    if (req.user.role === 'USER' && !assigneeId) assigneeId = await orgAdminAssignee(req.user.customerId);
+    else await assertOrgAssignee(req, assigneeId);
+    // The assignee is notified by the service's normal "assigned to you" path.
+    const ticket = await service.createTicket(me.id, { ...input, assigneeId }, req.user.customerId, req.user.role);
     await auditTicket(req, 'TICKET_CREATED', ticket);
-    // The Notification row is the delivery guarantee of the "ticket notification"
-    // half of the org-admin auto-assignment, so it is awaited — but a notification
-    // failure must never fail an already-committed ticket creation, hence the catch.
-    if (req.user.role === 'USER' && ticket.labels.includes('pending:org-admin')) {
-      await notifyOrgAdminsOfPendingTicket(req.user.customerId, ticket, req.user.userId).catch((err) =>
-        console.error('⚠️  Org-admin pending-ticket notification failed:', err instanceof Error ? err.message : err));
-    }
     res.status(201).json(ticket);
   } catch (err) { next(err); }
 }
@@ -256,6 +230,7 @@ export async function updateTicket(req: Request, res: Response, next: NextFuncti
     const core = await db.getTicketCore(req.params['id']!);
     if (!core) throw notFound('Ticket');
     await assertCanEditTicket(req, core);
+    if (input.assigneeId !== undefined && input.assigneeId !== core.assigneeId) await assertOrgAssignee(req, input.assigneeId);
     // `labels` replaces the whole set: keep the system's labels, take only the user's own.
     const patch = input.labels
       ? { ...input, labels: [...(core.labels ?? []).filter(isReservedLabel), ...userLabels(input.labels)] }
@@ -347,6 +322,38 @@ export async function deleteSla(req: Request, res: Response, next: NextFunction)
   try { await service.deleteSla(req.params['id']!); res.status(204).end(); } catch (err) { next(err); }
 }
 
+// Org store's pool is the caller's OWN organization's staff (listOrgStaff) —
+// NEVER the global roster: the shared store spans every tenant and the old
+// listStaff() call offered one org's people to another (a cross-org leak).
+// ORG_ADMINs additionally get a synthetic "Banihal Support" escalate option at
+// the top; regular users never see it. The cache key carries role AND org id,
+// or a warm entry from org A would be served to org B.
+// Also the server-side allowlist for org assignments (assertOrgAssignee).
+function orgAssigneePool(req: Request): Promise<Array<{ id: string; name: string; email: string; role: string }>> {
+  return cached(cacheKey('assignees', req.user.role, req.user.customerId ?? 'none'), TTL.reference, async () => {
+    const staff = req.user.customerId ? await db.listOrgStaff(req.user.customerId) : [];
+    if (req.user.role !== 'ORG_ADMIN') return staff;
+    // Platform administrators decide, per organisation, what an org admin may pick.
+    const rules = await getAssigneeSettings(req.user.customerId!);
+    return [
+      ...(rules.escalateOption ? [{ id: ESCALATE_ADMINS_ID, name: 'Banihal Support', email: '', role: 'ADMINISTRATOR' }] : []),
+      ...dropHiddenStaff(staff, rules),
+    ];
+  });
+}
+
+// Org tickets always have an assignee, and only someone from the caller's own pool.
+// Without this a member could hand a ticket to a platform administrator (escalating
+// around the org admin) or to another org's user by posting a raw ticket-store id.
+async function assertOrgAssignee(req: Request, assigneeId: string | null | undefined): Promise<void> {
+  if (req.user.role === 'ADMINISTRATOR') return;
+  if (!assigneeId) throw Object.assign(new Error('Choose an assignee for the ticket.'), { status: 400, code: 'ASSIGNEE_REQUIRED' });
+  const pool = await orgAssigneePool(req);
+  if (assigneeId === ESCALATE_ADMINS_ID || !pool.some((p) => p.id === assigneeId)) {
+    throw Object.assign(new Error('You can only assign tickets to people in your organization.'), { status: 403, code: 'ASSIGNEE_NOT_ALLOWED' });
+  }
+}
+
 export async function listAssignees(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     // Admin store's assignee pool is the platform administrators (bridged).
@@ -354,23 +361,10 @@ export async function listAssignees(req: Request, res: Response, next: NextFunct
       res.json({ assignees: await cached(cacheKey('assignees', 'admin'), TTL.reference, () => listAdminAssignees()) });
       return;
     }
-    // Org store's pool is the caller's OWN organization's staff (listOrgStaff) —
-    // NEVER the global roster: the shared store spans every tenant and the old
-    // listStaff() call offered one org's people to another (a cross-org leak).
-    // ORG_ADMINs additionally get a synthetic "Banihal Support" escalate option at
-    // the top; regular users never see it. The cache key carries role AND org id,
-    // or a warm entry from org A would be served to org B.
-    const assignees = await cached(cacheKey('assignees', req.user.role, req.user.customerId ?? 'none'), TTL.reference, async () => {
-      const staff = req.user.customerId ? await db.listOrgStaff(req.user.customerId) : [];
-      if (req.user.role !== 'ORG_ADMIN') return staff;
-      // Platform administrators decide, per organisation, what an org admin may pick.
-      const rules = await getAssigneeSettings(req.user.customerId!);
-      return [
-        ...(rules.escalateOption ? [{ id: ESCALATE_ADMINS_ID, name: 'Banihal Support', email: '', role: 'ADMINISTRATOR' }] : []),
-        ...dropHiddenStaff(staff, rules),
-      ];
-    });
-    res.json({ assignees });
+    const pool = await orgAssigneePool(req);
+    // The "Banihal Support" option also needs the escalation permission (org switch).
+    const canEscalate = req.user.role === 'ORG_ADMIN' && (await orgPermissionsFor(req.user.userId)).includes('tickets.escalate');
+    res.json({ assignees: canEscalate ? pool : pool.filter((p) => p.id !== ESCALATE_ADMINS_ID) });
   } catch (err) { next(err); }
 }
 

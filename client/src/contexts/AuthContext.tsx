@@ -10,7 +10,7 @@ import { sessionEnded } from '@/lib/session-bus';
 import type { User } from '@/lib/schemas';
 
 /** Org features a user may hold (org RBAC). 'tickets.create' is per-user only, never an org switch. */
-export type OrgFeature = 'squid' | 'credentials' | 'chat' | 'services' | 'tickets.create';
+export type OrgFeature = 'squid' | 'credentials' | 'chat' | 'services' | 'tickets.create' | 'tickets.escalate';
 
 // Step 1 of login either returns an MFA challenge (code emailed) or — on a
 // trusted device ("remember this device") — completes the session immediately.

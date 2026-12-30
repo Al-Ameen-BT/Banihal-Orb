@@ -175,6 +175,7 @@ describe('every org feature surface carries its gate', () => {
     ['modules/organizations/organizations.routes.ts', /router\.get\('\/me\/services', requireOrgFeature\('services'\)/],
     ['modules/requests/requests.routes.ts', /router\.post\('\/', requireOrgFeature\('services'\)/],
     ['modules/ticketing/ticketing.routes.ts', /router\.post\('\/tickets', requireOrgFeature\('tickets\.create'\)/],
+    ['modules/ticketing/ticketing.routes.ts', /router\.post\('\/tickets\/:id\/escalate', requireRole\('USER', 'ORG_ADMIN'\), requireOrgFeature\('tickets\.escalate'\)/],
   ])('%s: %s', (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });

@@ -1096,7 +1096,9 @@ function OrgCodeRow({ orgId, current }: { orgId: string; current: string | null 
   );
 }
 
-const TOGGLEABLE_FEATURES: Array<{ key: 'squid' | 'credentials' | 'chat' | 'services'; label: string }> = [
+const TOGGLEABLE_FEATURES: Array<{ key: 'squid' | 'credentials' | 'chat' | 'services' | 'tickets.escalate'; label: string }> = [
+  // Off = nobody in the org can escalate, org admins included. Which member roles may is set in Roles & access.
+  { key: 'tickets.escalate', label: 'Escalate to Banihal Support' },
   { key: 'squid', label: 'Proxy connections (Squid)' },
   { key: 'credentials', label: 'Credentials' },
   { key: 'chat', label: 'AI Assistant' },
