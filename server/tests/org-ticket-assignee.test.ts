@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // org's pool: a member can't hand a ticket to a platform administrator by raw id.
 const COLLEAGUE = '22222222-2222-4222-8222-222222222222';
 const PLATFORM_ADMIN = '33333333-3333-4333-8333-333333333333';
+const ME = '44444444-4444-4444-8444-444444444444';
 const created: Array<{ assigneeId: unknown }> = [];
 const updated: unknown[] = [];
 vi.mock('../src/modules/ticketing/ticketing.service', () => ({
@@ -17,7 +18,7 @@ vi.mock('../src/modules/ticketing/ticketing.client', async () => ({
   listOrgStaff: vi.fn(async () => [{ id: COLLEAGUE, name: 'C', email: 'c@x', role: 'developer' }]),
   getTicketCore: vi.fn(async () => ({ reporterId: 'me', assigneeId: COLLEAGUE, labels: [], status: 'todo' })),
 }));
-vi.mock('../src/modules/ticketing/identity', () => ({ resolveTicketActor: vi.fn(async (id: string) => ({ id: `tk-${id}` })) }));
+vi.mock('../src/modules/ticketing/identity', () => ({ resolveTicketActor: vi.fn(async (id: string) => ({ id: id === 'me' ? ME : `tk-${id}`, role: 'developer' })) }));
 vi.mock('../src/modules/ticketing/services/assigneeSettings', () => ({
   getAssigneeSettings: vi.fn(async () => ({ escalateOption: true })), dropHiddenStaff: (s: unknown) => s,
 }));
@@ -25,7 +26,7 @@ vi.mock('../src/lib/cache', () => ({ cached: (_k: string, _t: number, fn: () => 
 let perms: string[] = ['tickets.escalate'];
 vi.mock('../src/modules/org-roles/orgRoles.service', () => ({ orgPermissionsFor: vi.fn(async () => perms) }));
 vi.mock('../src/lib/audit', () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock('../src/config/database', () => ({ prisma: { user: { findFirst: vi.fn(async () => ({ id: 'org-admin-1' })) } } }));
+vi.mock('../src/config/database', () => ({ prisma: { user: { findFirst: vi.fn(async () => ({ id: 'org-admin-1' })), findUnique: vi.fn(async () => ({ name: 'Me', email: 'me@x' })) } } }));
 vi.mock('../src/config/ticketDatabase', () => ({ getTicketDbScope: () => 'default' }));
 vi.mock('../src/modules/external-api/external-webhooks', () => ({ emitOrgTicketEvent: vi.fn(async () => undefined) }));
 
@@ -49,6 +50,13 @@ describe('org ticket assignment', () => {
     expect(created[0]!.assigneeId).toBe('tk-org-admin-1');
   });
 
+  it('lets anyone on the org side take their own ticket', async () => {
+    for (const role of ['USER', 'ORG_ADMIN'] as const) {
+      expect((await call(ctrl.createTicket, role, { ...ticket, assigneeId: ME })).status).toBe(201);
+    }
+    expect(created.map((c) => c.assigneeId)).toEqual([ME, ME]);
+  });
+
   it('refuses an assignee outside the caller’s org pool', async () => {
     for (const role of ['USER', 'ORG_ADMIN'] as const) {
       const r = await call(ctrl.createTicket, role, { ...ticket, assigneeId: PLATFORM_ADMIN });
@@ -66,7 +74,7 @@ describe('org ticket assignment', () => {
     const escalation = await import('../src/modules/ticketing/services/escalation');
     vi.spyOn(escalation, 'escalateTicket').mockResolvedValue({ escalated: true, ticketNumber: 'TKT-1' });
     expect((await call(ctrl.createTicket, 'ORG_ADMIN', { ...ticket, escalateToAdministrators: true })).status).toBe(201);
-    expect(created[0]!.assigneeId).toBe('tk-me');
+    expect(created[0]!.assigneeId).toBe(ME);
     expect((await call(ctrl.createTicket, 'USER', { ...ticket, escalateToAdministrators: true })).code).toBe('FORBIDDEN');
   });
 
@@ -75,7 +83,7 @@ describe('org ticket assignment', () => {
     let body: { assignees: Array<{ id: string }> } | undefined;
     const req = { user: { userId: 'me', role: 'ORG_ADMIN', customerId: 'org-a' } };
     await ctrl.listAssignees(req as never, { json: (b: typeof body) => { body = b; } } as never, (() => undefined) as never);
-    expect(body!.assignees.map((a) => a.id)).toEqual([COLLEAGUE]);
+    expect(body!.assignees.map((a) => a.id)).toEqual([COLLEAGUE, ME]); // no Banihal Support; the caller is always listed
     expect((await call(ctrl.createTicket, 'ORG_ADMIN', { ...ticket, escalateToAdministrators: true })).code).toBe('FORBIDDEN');
     expect(created).toHaveLength(0);
   });

@@ -348,6 +348,7 @@ function orgAssigneePool(req: Request): Promise<Array<{ id: string; name: string
 async function assertOrgAssignee(req: Request, assigneeId: string | null | undefined): Promise<void> {
   if (req.user.role === 'ADMINISTRATOR') return;
   if (!assigneeId) throw Object.assign(new Error('Choose an assignee for the ticket.'), { status: 400, code: 'ASSIGNEE_REQUIRED' });
+  if (assigneeId === (await actor(req)).id) return; // yourself is always allowed
   const pool = await orgAssigneePool(req);
   if (assigneeId === ESCALATE_ADMINS_ID || !pool.some((p) => p.id === assigneeId)) {
     throw Object.assign(new Error('You can only assign tickets to people in your organization.'), { status: 403, code: 'ASSIGNEE_NOT_ALLOWED' });
@@ -361,10 +362,18 @@ export async function listAssignees(req: Request, res: Response, next: NextFunct
       res.json({ assignees: await cached(cacheKey('assignees', 'admin'), TTL.reference, () => listAdminAssignees()) });
       return;
     }
-    const pool = await orgAssigneePool(req);
+    let pool = await orgAssigneePool(req);
     // The "Banihal Support" option also needs the escalation permission (org switch).
     const canEscalate = req.user.role === 'ORG_ADMIN' && (await orgPermissionsFor(req.user.userId)).includes('tickets.escalate');
-    res.json({ assignees: canEscalate ? pool : pool.filter((p) => p.id !== ESCALATE_ADMINS_ID) });
+    if (!canEscalate) pool = pool.filter((p) => p.id !== ESCALATE_ADMINS_ID);
+    // The caller can always take their own ticket, even if the cached pool predates
+    // their ticket-store row or the platform hid them from the list.
+    const me = await actor(req);
+    if (!pool.some((p) => p.id === me.id)) {
+      const self = await prisma.user.findUnique({ where: { id: req.user.userId }, select: { name: true, email: true } });
+      if (self) pool = [...pool, { id: me.id, name: self.name, email: self.email, role: me.role }];
+    }
+    res.json({ assignees: pool });
   } catch (err) { next(err); }
 }
 
