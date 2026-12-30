@@ -448,7 +448,7 @@ type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'clie
 //   full: project / type / priority ... onSite ... labels
 //   rows: status | assignee, client | clientEmail, contact | branch, optionalContactEmail | optionalContactPhone
 const ROLE_FIELDS: Record<Role, FormField[]> = {
-  USER:          ['project', 'priority', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
+  USER:          ['project', 'priority', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
   ORG_ADMIN:     ['project', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'labels'],
   ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'onSite', 'labels'],
 };
@@ -512,7 +512,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const queryClient = useQueryClient();
   const fields = ROLE_FIELDS[role] ?? ROLE_FIELDS.USER;
   const has = (f: FormField) => fields.includes(f);
-  const isOrgAdmin = role === 'ORG_ADMIN';
 
   const { data: assignees } = useTicketAssignees(has('assignee'));
   // Administrators pick the ticket's client from the admin store's Customers table.
@@ -556,12 +555,13 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     if (me) setAssigneeId(me.id);
   }, [role, assigneeId, user?.email, assignees]);
 
-  // Org admins cannot raise an unassigned ticket: default to Banihal Support when the
-  // platform allows it, otherwise to the first person they may pick.
+  // Org tickets are never unassigned: default to the creator themselves; they can pick
+  // a colleague (or Banihal Support, where allowed) instead.
   useEffect(() => {
-    if (!isOrgAdmin || assigneeId || !assignees?.length) return;
-    setAssigneeId((assignees.find((a) => a.id === ESCALATE_ADMINS_ID) ?? assignees[0]!).id);
-  }, [isOrgAdmin, assigneeId, assignees]);
+    if (role === 'ADMINISTRATOR' || assigneeId || !assignees?.length) return;
+    const me = assignees.find((a) => a.email.toLowerCase() === user?.email.toLowerCase());
+    setAssigneeId((me ?? assignees.find((a) => a.id !== ESCALATE_ADMINS_ID) ?? assignees[0]!).id);
+  }, [role, assigneeId, assignees, user?.email]);
 
   // Local previews for the images picked but not yet uploaded.
   const previews = useMemo(() => images.map((f) => URL.createObjectURL(f)), [images]);
@@ -584,7 +584,7 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const emailAutoFilled = !!selectedCustomer?.email && clientEmail.trim() === selectedCustomer.email;
   const emailValid = clientEmail.trim() === '' || EMAIL_RE.test(clientEmail.trim());
   const isValid = title.trim().length >= 1 && description.trim().length >= 1 && projectId !== '' && emailValid
-    && (!isOrgAdmin || assigneeId !== '');
+    && (role === 'ADMINISTRATOR' || assigneeId !== '');
   function resetForm() {
     setTitle(''); setDescription(''); setProjectId(''); setType('task'); setPriority('low');
     setStatus('todo'); setAssigneeId(''); setBranch(''); setOnSite(false); setError(null);
@@ -716,16 +716,17 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
           <div key={f}>
             <FieldLabel htmlFor="tk-assignee">Assignee</FieldLabel>
             <select id="tk-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input">
-              {!isOrgAdmin && <option value="">— Unassigned —</option>}
+              {role === 'ADMINISTRATOR' && <option value="">— Unassigned —</option>}
               {(assignees ?? []).map((a, _i, all) => (
                 <option key={a.id} value={a.id}>
                   {a.id === ESCALATE_ADMINS_ID ? `⤴ ${a.name}` : staffLabel(a, role)}
+                  {a.email && a.email.toLowerCase() === user?.email.toLowerCase() ? ' (you)' : ''}
                   {/* Two people with the same name read as one; the email tells them apart. */}
                   {a.id !== ESCALATE_ADMINS_ID && all.filter((b) => b.name === a.name).length > 1 ? ` (${a.email})` : ''}
                 </option>
               ))}
             </select>
-            {isOrgAdmin && assignees?.length === 0 && (
+            {role !== 'ADMINISTRATOR' && assignees?.length === 0 && (
               <p className="text-[11px] text-red-600 mt-1">No assignee is available for your organization. Contact Banihal Support.</p>
             )}
           </div>

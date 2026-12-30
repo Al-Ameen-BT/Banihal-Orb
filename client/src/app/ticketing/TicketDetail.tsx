@@ -11,7 +11,7 @@ import {
   StatusBadge, PriorityBadge, SlaBadge, TypeBadge, Avatar, Drawer, Icons,
   STATUS_OPTIONS, PRIORITY_OPTIONS, fmtDateTime, timeAgo, AttachmentGrid, ACCEPTED_IMAGE_ACCEPT,
   MentionTextarea, CommentBody, useMentionCandidates, useCanEditTicket,
-  useTicketProjects, useTicketAssignees,
+  useTicketProjects, useTicketAssignees, ESCALATE_ADMINS_ID,
 } from './shared';
 import type {
   TicketDTO, TicketComment, TicketActivity, TicketAttachment, TicketProject,
@@ -22,6 +22,7 @@ import type {
 // ─── Staff quick-edit row ───────────────────────────────────────────────────────
 function QuickEdit({ ticket }: { ticket: TicketDTO }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const [status, setStatus] = useState<TicketStatus>(ticket.status);
   const [priority, setPriority] = useState<TicketPriority>(ticket.priority);
   const [assigneeId, setAssigneeId] = useState(ticket.assignee?.id ?? '');
@@ -61,18 +62,21 @@ function QuickEdit({ ticket }: { ticket: TicketDTO }) {
             {PRIORITY_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </select>
         </label>
-        <label className="block">
+        {/* Names get cut off at half width in this narrow column, so these two take a full row each. */}
+        <label className="block col-span-2">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Assignee</span>
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input !py-1.5 text-xs">
-            {/* Org tickets always have an assignee: "Unassigned" only labels an old ticket that has none. */}
-            {!ticket.assignee && <option value="" disabled>Unassigned</option>}
+            {/* Org tickets always have an assignee: an old ticket without one must be given one. */}
+            {!ticket.assignee && <option value="" disabled>Select an assignee…</option>}
             {ticket.assignee && !staff.some((s) => s.id === ticket.assignee!.id) && (
               <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
             )}
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {staff.filter((s) => s.id !== ESCALATE_ADMINS_ID).map((s) => (
+              <option key={s.id} value={s.id}>{s.name}{s.email.toLowerCase() === user?.email.toLowerCase() ? ' (you)' : ''}</option>
+            ))}
           </select>
         </label>
-        <label className="block">
+        <label className="block col-span-2">
           <span className="block text-[11px] font-medium text-slate-500 mb-1">Project</span>
           <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="input !py-1.5 text-xs">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
