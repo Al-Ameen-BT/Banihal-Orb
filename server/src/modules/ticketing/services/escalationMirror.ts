@@ -3,8 +3,7 @@ import { prisma } from '../../../config/database';
 import * as db from '../ticketing.client';
 import { resolveTicketActor, resolveB2bIdentity } from '../identity';
 import { notify } from '../../notifications/notifications.service';
-import { sendTicketStatusEmail } from '../../mail/mail.service';
-import { formatStatusLabel, latestComment, logContactMailFailure } from './ticketNotify';
+import { formatStatusLabel, mailStatusChange, notifyTicketCommented, participants } from './ticketNotify';
 
 // ─── Escalation mirror: keep an escalated ticket and its admin copy in step ────
 // escalateTicket COPIES a ticket from the shared store (b2b_ticket) into the
@@ -94,6 +93,8 @@ export async function mirrorComment(ticketId: string, authorId: string, content:
     const commentId = await db.createComment(link.ticketId, author, content);
     for (const f of files) await db.addCommentAttachment(commentId, f, author);
     await db.writeActivity({ type: 'commented', ticketId: link.ticketId, userId: author, description: content.slice(0, 140) });
+    // The other side's people hear about it on their own ticket.
+    await notifyTicketCommented({ ticketId: link.ticketId, authorTicketUserId: author, content });
   });
 }
 
@@ -205,25 +206,11 @@ export async function mirrorAdminTicketChanges(
         description: `Banihal Technologies updated status: ${formatStatusLabel(changes.status.old)} → ${newLabel}`,
       });
 
-      const [sourceTicket, watchers] = await Promise.all([
-        db.getTicketById(link.ticketId),
-        db.listWatchers(link.ticketId).catch(() => []),
-      ]);
+      const sourceTicket = await db.getTicketById(link.ticketId);
       if (!sourceTicket) return;
 
-      const candidateIds = new Set<string>();
-      if (sourceTicket.reporter?.id) candidateIds.add(sourceTicket.reporter.id);
-      if (sourceTicket.assignee?.id) candidateIds.add(sourceTicket.assignee.id);
-      for (const w of watchers) candidateIds.add(w.id);
-
-      const seenUsers = new Set<string>();
-      if (actorB2b) seenUsers.add(actorB2b.userId);
-
-      for (const ticketUserId of candidateIds) {
-        const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
-        if (!recipient || seenUsers.has(recipient.userId)) continue;
-        seenUsers.add(recipient.userId);
-
+      const recipients = await participants(sourceTicket, bridgedActorId, actorB2b?.userId);
+      for (const recipient of recipients) {
         await notify({
           userId: recipient.userId,
           customerId: recipient.tenantId,
@@ -235,19 +222,8 @@ export async function mirrorAdminTicketChanges(
           entityId: sourceTicket.id,
         });
       }
-
-      if (sourceTicket.optionalContactEmail) {
-        void sendTicketStatusEmail(sourceTicket.optionalContactEmail, {
-          ticketNumber: sourceTicket.ticketNumber,
-          title: sourceTicket.title,
-          oldStatus: formatStatusLabel(changes.status.old),
-          newStatus: newLabel,
-          priority: sourceTicket.priority,
-          description: sourceTicket.description,
-          ticketId: sourceTicket.id,
-          latestComment: await latestComment(sourceTicket.id),
-        }).catch(logContactMailFailure(sourceTicket.ticketNumber));
-      }
+      await mailStatusChange(sourceTicket, changes.status.old, changes.status.new,
+        [...recipients.map((r) => r.email), sourceTicket.optionalContactEmail]);
     }
   });
 }

@@ -1,8 +1,8 @@
 import { notify } from '../../notifications/notifications.service';
 import { getTicketDbScope, runWithTicketDb } from '../../../config/ticketDatabase';
 import * as db from '../ticketing.client';
-import { resolveB2bIdentity } from '../identity';
-import { prisma } from '../../../config/database';
+import { resolveB2bIdentity, type B2bIdentity } from '../identity';
+import { prisma, customerContext } from '../../../config/database';
 import { sendTicketEmail, sendTicketStatusEmail } from '../../mail/mail.service';
 import type { TicketDTO } from '../ticketing.types';
 
@@ -81,9 +81,8 @@ export async function notifyTicketAssigned({
     entityId: ticket.id,
   });
 
-  const account = await prisma.user.findUnique({ where: { id: recipient.userId }, select: { email: true } });
-  if (!account?.email) return;
-  await sendTicketEmail(account.email, {
+  if (!recipient.email) return;
+  await sendTicketEmail(recipient.email, {
     subject: `[${ticket.ticketNumber}] Ticket assigned to you: ${ticket.title}`,
     intro: 'A ticket has been assigned to you.',
     rows: [
@@ -120,31 +119,10 @@ export async function notifyTicketStatusChanged({
 }: StatusChangeNotification): Promise<void> {
   if (oldStatus === newStatus) return;
 
-  const watchers = await db.listWatchers(ticket.id).catch(() => []);
-  const candidateTicketIds = new Set<string>();
-  if (ticket.reporter?.id) candidateTicketIds.add(ticket.reporter.id);
-  if (ticket.assignee?.id) candidateTicketIds.add(ticket.assignee.id);
-  for (const w of watchers) candidateTicketIds.add(w.id);
-  candidateTicketIds.delete(actorTicketUserId);
-  // No early return when this is empty: the optional contact email below is still owed its mail.
-
   const actor = await resolveB2bIdentity(actorTicketUserId).catch(() => null);
-  const seenUserIds = new Set<string>();
-  if (actor) seenUserIds.add(actor.userId);
-
+  const recipients = await participants(ticket, actorTicketUserId, actor?.userId);
   const label = STATUS_LABEL[newStatus] ?? newStatus;
-  // The platform's copy of an escalated ticket carries the platform's number. The
-  // organisation hears about it from escalationMirror, under its own number.
-  const platformCopy = ticket.labels.some((l) => l.startsWith('src:'));
-  for (const ticketUserId of candidateTicketIds) {
-    const recipient = await resolveB2bIdentity(ticketUserId).catch(() => null);
-    if (!recipient || seenUserIds.has(recipient.userId)) continue;
-    seenUserIds.add(recipient.userId);
-    if (platformCopy) {
-      const account = await prisma.user.findUnique({ where: { id: recipient.userId }, select: { role: true } });
-      if (account?.role !== 'ADMINISTRATOR') continue;
-    }
-
+  for (const recipient of recipients) {
     await notify({
       userId: recipient.userId,
       customerId: recipient.tenantId,
@@ -156,24 +134,123 @@ export async function notifyTicketStatusChanged({
       entityId: ticket.id,
     });
   }
+  // The platform's copy carries the platform's number: its optional contact hears
+  // through the organisation's ticket (escalationMirror), never twice.
+  const contact = isPlatformCopy(ticket) ? null : ticket.optionalContactEmail;
+  await mailStatusChange(ticket, oldStatus, newStatus, [...recipients.map((r) => r.email), contact]);
+}
 
-  if (!platformCopy && ticket.optionalContactEmail) {
-    void sendTicketStatusEmail(ticket.optionalContactEmail, {
-      ticketNumber: ticket.ticketNumber,
-      title: ticket.title,
-      oldStatus: formatStatusLabel(oldStatus),
-      newStatus: label,
-      priority: PRIORITY_LABEL[ticket.priority] ?? ticket.priority,
-      description: ticket.description,
-      ticketId: ticket.id,
-      latestComment: await latestComment(ticket.id),
-    }).catch(logContactMailFailure(ticket.ticketNumber));
+const isPlatformCopy = (ticket: Pick<TicketDTO, 'labels'>): boolean => ticket.labels.some((l) => l.startsWith('src:'));
+
+/**
+ * The people on a ticket (reporter, assignee, watchers) as platform accounts, once
+ * each, minus whoever acted. An escalated pair is two tickets, and each side hears
+ * through its own: platform staff through the platform's copy, the organisation
+ * through its ticket. Without that split a platform assignee got everything twice.
+ */
+export async function participants(ticket: TicketDTO, actorTicketUserId: string, actorUserId?: string): Promise<B2bIdentity[]> {
+  const watchers = await db.listWatchers(ticket.id).catch(() => []);
+  const ids = new Set<string>();
+  if (ticket.reporter?.id) ids.add(ticket.reporter.id);
+  if (ticket.assignee?.id) ids.add(ticket.assignee.id);
+  for (const w of watchers) ids.add(w.id);
+  ids.delete(actorTicketUserId);
+
+  const platformCopy = isPlatformCopy(ticket);
+  const escalatedSource = !platformCopy && ticket.labels.includes('escalated');
+  const seen = new Set<string>(actorUserId ? [actorUserId] : []);
+  const out: B2bIdentity[] = [];
+  for (const id of ids) {
+    const recipient = await resolveB2bIdentity(id).catch(() => null);
+    if (!recipient || seen.has(recipient.userId)) continue;
+    seen.add(recipient.userId);
+    if (platformCopy || escalatedSource) {
+      // Outside the tenant context: the recipient's org is often not the actor's.
+      const account = await customerContext.exit(() => prisma.user.findUnique({ where: { id: recipient.userId }, select: { role: true } }));
+      if ((account?.role === 'ADMINISTRATOR') !== platformCopy) continue;
+    }
+    out.push(recipient);
   }
+  return out;
+}
+
+const addresses = (list: Array<string | null | undefined>): string[] =>
+  [...new Set(list.filter((e): e is string => !!e).map((e) => e.trim().toLowerCase()))];
+
+/** One status mail per address: the people on the ticket and its optional contact alike. */
+export async function mailStatusChange(ticket: TicketDTO, oldStatus: string, newStatus: string, to: Array<string | null | undefined>): Promise<void> {
+  const list = addresses(to);
+  if (!list.length) return;
+  const comment = await latestComment(ticket.id);
+  await Promise.all(list.map((addr) => sendTicketStatusEmail(addr, {
+    ticketNumber: ticket.ticketNumber,
+    title: ticket.title,
+    oldStatus: formatStatusLabel(oldStatus),
+    newStatus: formatStatusLabel(newStatus),
+    priority: PRIORITY_LABEL[ticket.priority] ?? ticket.priority,
+    description: ticket.description,
+    ticketId: ticket.id,
+    latestComment: comment,
+  }).catch(logContactMailFailure(ticket.ticketNumber))));
+}
+
+export interface CommentNotification {
+  ticketId: string;
+  authorTicketUserId: string;
+  content: string;
+  /** People @mentioned: deliverMentions already told them in-app; they still get the mail, once. */
+  mentioned?: B2bIdentity[];
+}
+
+/** A new comment: the people on the ticket get a bell notification, and they and anyone mentioned get an email. */
+export async function notifyTicketCommented({ ticketId, authorTicketUserId, content, mentioned = [] }: CommentNotification): Promise<void> {
+  const ticket = await db.getTicketById(ticketId);
+  if (!ticket) return;
+  const author = await resolveB2bIdentity(authorTicketUserId).catch(() => null);
+  const authorName = (await db.getUserName(authorTicketUserId).catch(() => null)) ?? 'Someone';
+  const recipients = await participants(ticket, authorTicketUserId, author?.userId);
+  const toldInApp = new Set(mentioned.map((m) => m.userId));
+  for (const recipient of recipients) {
+    if (toldInApp.has(recipient.userId)) continue;
+    await notify({
+      userId: recipient.userId,
+      customerId: recipient.tenantId,
+      kind: 'ticket_commented',
+      title: `${authorName} commented on ${ticket.ticketNumber}`,
+      body: content.slice(0, 200),
+      url: `/ticketing?ticket=${ticket.id}`,
+      ...(author ? { actorId: author.userId } : {}),
+      entityId: ticket.id,
+    });
+  }
+
+  const list = addresses([...recipients, ...mentioned].filter((r) => r.userId !== author?.userId).map((r) => r.email));
+  if (!list.length) return;
+  const comment = await latestComment(ticket.id);
+  await Promise.all(list.map((addr) => sendTicketEmail(addr, {
+    subject: `[${ticket.ticketNumber}] New comment from ${authorName}: ${ticket.title}`,
+    intro: `${authorName} commented on ticket ${ticket.ticketNumber}.`,
+    rows: [
+      ['Ticket', ticket.ticketNumber],
+      ['Title', ticket.title],
+      ['Status', formatStatusLabel(ticket.status)],
+      ['Priority', PRIORITY_LABEL[ticket.priority] ?? ticket.priority],
+    ],
+    ticketId: ticket.id,
+    latestComment: comment,
+  }).catch(logContactMailFailure(ticket.ticketNumber))));
+}
+
+export function notifyTicketCommentedInBackground(args: CommentNotification): void {
+  const scope = getTicketDbScope();
+  void runWithTicketDb(scope, () => notifyTicketCommented(args)).catch((err) =>
+    console.error('⚠️  Ticket comment notification failed:', err instanceof Error ? err.message : err),
+  );
 }
 
 // A swallowed failure here left "the contact got nothing" with no trace in the logs.
 export const logContactMailFailure = (ticketNumber: string) => (err: unknown): void =>
-  console.error(`⚠️  Optional-contact mail for ${ticketNumber} failed:`, err instanceof Error ? err.message : err);
+  console.error(`⚠️  Ticket mail for ${ticketNumber} failed:`, err instanceof Error ? err.message : err);
 
 /**
  * The optional contact hears about the ticket when it is raised, not first at its

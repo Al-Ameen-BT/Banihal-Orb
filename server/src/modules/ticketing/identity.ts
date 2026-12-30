@@ -84,6 +84,7 @@ export async function resolveTicketActor(b2bUserId: string, platformRole: Role):
 export interface B2bIdentity {
   userId: string;    // b2b_saas User.id
   tenantId: string;  // that user's customerId — the PushSubscription tenant key
+  email: string;     // their sign-in address, where ticket mail goes
 }
 
 // scope+ticketUserId → b2b identity. Only POSITIVE results are cached: a null can
@@ -109,12 +110,12 @@ export async function resolveB2bIdentity(ticketUserId: string): Promise<B2bIdent
   const b2bUser = await customerContext.exit(() =>
     prisma.user.findFirst({
       where: { email: { equals: row.email, mode: 'insensitive' } },
-      select: { id: true, customerId: true },
+      select: { id: true, customerId: true, email: true },
     }),
   );
   if (!b2bUser) return null;
 
-  const identity: B2bIdentity = { userId: b2bUser.id, tenantId: b2bUser.customerId };
+  const identity: B2bIdentity = { userId: b2bUser.id, tenantId: b2bUser.customerId, email: b2bUser.email };
   reverseCache.set(cacheKey, identity);
   return identity;
 }

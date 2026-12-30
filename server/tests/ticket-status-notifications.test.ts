@@ -28,6 +28,7 @@ vi.mock('../src/modules/ticketing/ticketing.client', () => ({
   createComment: (...args: unknown[]) => createCommentMock(...args),
   addCommentAttachment: vi.fn(),
   updateTicketRow: (...args: unknown[]) => updateTicketRowMock(...args),
+  getUserName: vi.fn().mockResolvedValue('Alice'),
 }));
 
 const resolveB2bIdentityMock = vi.fn();
@@ -71,14 +72,15 @@ vi.mock('../src/config/ticketDatabase', () => ({
   }),
 }));
 
+const accountMock = vi.fn().mockResolvedValue(null);
 vi.mock('../src/config/database', () => ({
   prisma: {
-    user: { findUnique: vi.fn().mockResolvedValue(null) },
+    user: { findUnique: (...args: unknown[]) => accountMock(...args) },
   },
   customerContext: { exit: (fn: () => unknown) => fn() },
 }));
 
-const { notifyTicketAssigned, notifyTicketStatusChanged, mailOptionalContactOnCreate } = await import(
+const { notifyTicketAssigned, notifyTicketStatusChanged, notifyTicketCommented, mailOptionalContactOnCreate } = await import(
   '../src/modules/ticketing/services/ticketNotify'
 );
 const { mirrorStatusUpdate, mirrorComment } = await import(
@@ -125,6 +127,9 @@ beforeEach(() => {
   findUniqueTicketMock.mockReset();
   findFirstTicketMock.mockReset();
   findUniqueUserMock.mockReset();
+  statusMailMock.mockClear();
+  ticketMailMock.mockClear();
+  accountMock.mockReset().mockResolvedValue(null);
   currentScope = 'default';
 });
 
@@ -270,5 +275,61 @@ describe('ticket status & assignment notifications', () => {
       actorTicketUserId: 'adm-actor',
     });
     expect(notifyMock).not.toHaveBeenCalled();
+  });
+});
+
+// Ticket updates reach people by email, not only the bell: before, a status change
+// mailed only the optional contact and a comment mailed nobody.
+describe('ticket update emails', () => {
+  const people = async (id: string) => ({
+    'tk-reporter': { userId: 'b2b-alice', tenantId: 'org-acme', email: 'alice@acme.test' },
+    'tk-assignee': { userId: 'b2b-bob', tenantId: 'org-acme', email: 'bob@acme.test' },
+    'tk-watcher': { userId: 'b2b-carol', tenantId: 'org-acme', email: 'Carol@acme.test' },
+    'tk-admin': { userId: 'b2b-admin', tenantId: 'org-platform', email: 'admin@banihal.test' },
+  } as Record<string, unknown>)[id] ?? null;
+  const mailedTo = (m: typeof ticketMailMock) => m.mock.calls.map((c) => c[0] as string).sort();
+
+  it('emails the reporter, watchers and contact on a status change — not the actor, each address once', async () => {
+    resolveB2bIdentityMock.mockImplementation(people);
+    listWatchersMock.mockResolvedValue([{ id: 'tk-watcher' }]);
+    await notifyTicketStatusChanged({
+      ticket: { ...baseTicket, optionalContactEmail: 'ALICE@acme.test' } as never,
+      oldStatus: 'todo', newStatus: 'in_progress', actorTicketUserId: 'tk-assignee',
+    });
+    expect(mailedTo(statusMailMock)).toEqual(['alice@acme.test', 'carol@acme.test']);
+    expect(statusMailMock).toHaveBeenCalledWith('carol@acme.test', expect.objectContaining({ oldStatus: 'To Do', newStatus: 'In Progress' }));
+  });
+
+  it('tells the people on the ticket about a comment, and mails a mentioned person once without a second bell', async () => {
+    resolveB2bIdentityMock.mockImplementation(people);
+    getTicketByIdMock.mockResolvedValue(baseTicket);
+    await notifyTicketCommented({
+      ticketId: 'tkt-1', authorTicketUserId: 'tk-reporter', content: 'Rebooted the gateway',
+      mentioned: [{ userId: 'b2b-bob', tenantId: 'org-acme', email: 'bob@acme.test' }, { userId: 'b2b-carol', tenantId: 'org-acme', email: 'carol@acme.test' }],
+    });
+    // Bob (assignee) was already told by the mention; Alice wrote it.
+    expect(notifyMock).not.toHaveBeenCalled();
+    expect(mailedTo(ticketMailMock)).toEqual(['bob@acme.test', 'carol@acme.test']);
+    expect(ticketMailMock).toHaveBeenCalledWith('bob@acme.test', expect.objectContaining({ subject: '[TKT-ACME-001] New comment from Alice: VPN gateway unreachable' }));
+
+    ticketMailMock.mockClear();
+    await notifyTicketCommented({ ticketId: 'tkt-1', authorTicketUserId: 'tk-reporter', content: 'Any news?' });
+    expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'b2b-bob', kind: 'ticket_commented', title: 'Alice commented on TKT-ACME-001' }));
+    expect(mailedTo(ticketMailMock)).toEqual(['bob@acme.test']);
+  });
+
+  it('splits an escalated pair: staff hear on the platform copy, the organisation on its own ticket', async () => {
+    resolveB2bIdentityMock.mockImplementation(people);
+    accountMock.mockImplementation(async ({ where }: { where: { id: string } }) => ({ role: where.id === 'b2b-admin' ? 'ADMINISTRATOR' : 'USER' }));
+    const pair = { ...baseTicket, assignee: { id: 'tk-admin', name: 'Admin', email: 'admin@banihal.test' } };
+
+    getTicketByIdMock.mockResolvedValue({ ...pair, labels: ['escalated'] });
+    await notifyTicketCommented({ ticketId: 'tkt-1', authorTicketUserId: 'tk-watcher', content: 'org side' });
+    expect(mailedTo(ticketMailMock)).toEqual(['alice@acme.test']);
+
+    ticketMailMock.mockClear();
+    getTicketByIdMock.mockResolvedValue({ ...pair, labels: ['escalated', 'src:TKT-ACME-001'] });
+    await notifyTicketCommented({ ticketId: 'tkt-9', authorTicketUserId: 'tk-watcher', content: 'platform side' });
+    expect(mailedTo(ticketMailMock)).toEqual(['admin@banihal.test']);
   });
 });

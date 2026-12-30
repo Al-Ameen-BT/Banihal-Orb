@@ -5,7 +5,8 @@ import { nextTicketNumber } from './utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './services/numberFormat';
 import { getNextAssignee, withLastAssigned } from './utils/roundRobin';
 import { pausePatch } from './services/slaService';
-import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground, mailOptionalContactOnCreate } from './services/ticketNotify';
+import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground, notifyTicketCommentedInBackground, mailOptionalContactOnCreate } from './services/ticketNotify';
+import type { B2bIdentity } from './identity';
 import { mirrorComment, mirrorFields, mirrorAttachment, mirrorStatusUpdate, mirrorAdminTicketChanges, mirrorInBackground } from './services/escalationMirror';
 import { isBreached } from './services/dashboardAggregate';
 import { prisma } from '../../config/database';
@@ -523,9 +524,8 @@ export async function addComment(
   // Both halves of an escalated pair see the same conversation.
   mirrorInBackground(() => mirrorComment(ticketId, actorId, content, files));
 
-  if (extras?.mentions.length) {
-    await deliverMentions({ actorId, ticketId, commentId, content, ...extras });
-  }
+  const mentioned = extras?.mentions.length ? await deliverMentions({ actorId, ticketId, commentId, content, ...extras }) : [];
+  notifyTicketCommentedInBackground({ ticketId, authorTicketUserId: actorId, content, mentioned });
   return db.listComments(ticketId);
 }
 
@@ -538,7 +538,8 @@ export async function addComment(
 async function deliverMentions(args: {
   actorId: string; ticketId: string; commentId: string; content: string;
   mentions: string[]; actorB2bUserId: string;
-}): Promise<void> {
+}): Promise<B2bIdentity[]> {
+  const told: B2bIdentity[] = [];
   try {
     // GUARD 1 — PLATFORM USERS ONLY. Mentions address BanihalOrb accounts, so the
     // candidate must resolve to one. `resolveB2bIdentity` joins the ticket-store
@@ -546,7 +547,7 @@ async function deliverMentions(args: {
     // ticketing staff without a B2B account — those simply cannot be mentioned.
     // This now runs for every ticket in both stores (no scope gate anymore):
     // the comment route serves both, so the email check is the actual boundary.
-    if (args.mentions.length === 0) return;
+    if (args.mentions.length === 0) return told;
 
     // GUARD 2 — SELF. Mentioning yourself notifies nobody, matching the
     // self-assignment skip in ticketNotify.ts.
@@ -579,10 +580,12 @@ async function deliverMentions(args: {
         actorId: args.actorB2bUserId,
         entityId: args.ticketId,
       });
+      told.push(recipient);
     }
   } catch (err) {
     console.error('⚠️  Mention delivery failed:', err instanceof Error ? err.message : err);
   }
+  return told;
 }
 
 export async function addTicketAttachments(actorId: string, ticketId: string, files: Express.Multer.File[]) {
