@@ -289,7 +289,7 @@ export default function AdminTicketDetail({ ticketId, onClose }: { ticketId: str
                     {ticket.assignee && !staff.some((s) => s.id === ticket.assignee!.id) && (
                       <option value={ticket.assignee.id}>{ticket.assignee.name}</option>
                     )}
-                    {staff.map((s) => <option key={s.id} value={s.id}>{s.id === ESCALATE_ADMINS_ID ? `⤴ Escalate to ${s.name}` : s.name}</option>)}
+                    {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
                 <GlowButton className="w-full py-1.5 text-xs" disabled={!canEdit || !manageDirty || patchMut.isPending} loading={patchMut.isPending}
