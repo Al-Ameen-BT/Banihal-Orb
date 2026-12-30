@@ -16,6 +16,13 @@ const transporter = nodemailer.createTransport({
   // private CA: point NODE_EXTRA_CA_CERTS at it rather than disabling checks.
   requireTLS: env.SMTP_PORT !== 465,
   tls: { minVersion: 'TLSv1.2' },
+  // Login waits for its code to send, so a dead relay must fail in seconds, not minutes.
+  // The socket limit is longer: a relay may scan the message before accepting it, and
+  // giving up on one it then delivers would mail the reader twice.
+  dnsTimeout: 10_000,
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 30_000,
 });
 
 // ─── Brand palette for transactional security emails ─────────────────────────
@@ -43,9 +50,20 @@ const MONO = "'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace";
 
 const appUrl = () => env.FRONTEND_URL.replace(/\/$/, '');
 
-// SMTP is "configured" only with a host AND a user. Note this does NOT prove the
-// host is reachable — sendMail failures are reported per-email below.
-const isSmtpConfigured = (): boolean => Boolean(env.SMTP_HOST && env.SMTP_USER);
+// A host is enough: a relay that authorises by IP has no username. Note this does NOT
+// prove the host is reachable — sendMail failures are reported per-email below.
+const isSmtpConfigured = (): boolean => Boolean(env.SMTP_HOST);
+
+// Without SMTP, development prints the mail's key content. Production must not: these
+// are login codes, reset links and passwords. Returns whether the content was shown.
+function logUnsent(what: string, to: string, detail: string): boolean {
+  if (env.NODE_ENV === 'production') {
+    console.error(`❌ ${what} not sent: SMTP_HOST is not set`);
+    return false;
+  }
+  console.log(`[Email Mock - SMTP Not Configured] ${what} for ${to}: ${detail}`);
+  return true;
+}
 
 // Shared shell: gradient brand header, card, signature, and a footer. Wrapped in
 // a full HTML document that FORCES light mode only — no dark-mode media queries.
@@ -184,14 +202,10 @@ export function buildPasswordResetEmail(to: string, resetLink: string): { subjec
 }
 
 export async function sendPasswordResetEmail(to: string, resetLink: string): Promise<void> {
-  const isConfigured = isSmtpConfigured();
   const { subject, html, text } = buildPasswordResetEmail(to, resetLink);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Password Reset Link for ${to}:`);
-    console.log(`${resetLink}`);
-    console.log(`=============================================\n`);
+  if (!isSmtpConfigured()) {
+    logUnsent('Password Reset Link', to, `${resetLink}`);
     return;
   }
 
@@ -256,14 +270,10 @@ export function buildMfaCodeEmail(to: string, code: string, ttlMinutes: number):
 }
 
 export async function sendMfaCodeEmail(to: string, code: string, ttlMinutes: number): Promise<void> {
-  const isConfigured = isSmtpConfigured();
   const { subject, html, text } = buildMfaCodeEmail(to, code, ttlMinutes);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Login verification code for ${to}:`);
-    console.log(`   ${code}   (expires in ${ttlMinutes} minutes)`);
-    console.log(`=============================================\n`);
+  if (!isSmtpConfigured()) {
+    logUnsent('Login verification code', to, `${code}   (expires in ${ttlMinutes} minutes)`);
     return;
   }
 
@@ -348,10 +358,7 @@ export async function sendInviteEmail(
   const { subject, html, text } = buildInviteEmail(to, opts);
 
   if (!isSmtpConfigured()) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Invitation for ${to}:`);
-    console.log(`   temporary password: ${opts.tempPassword}`);
-    console.log(`=============================================\n`);
+    logUnsent('Invitation', to, `temporary password: ${opts.tempPassword}`);
     return false;
   }
 
@@ -423,10 +430,7 @@ export async function sendVerificationEmail(to: string, verifyLink: string, ttlH
   const { subject, html, text } = buildVerificationEmail(to, verifyLink, ttlHours);
 
   if (!isSmtpConfigured()) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Email verification link for ${to}:`);
-    console.log(`${verifyLink}`);
-    console.log(`=============================================\n`);
+    logUnsent('Email verification link', to, `${verifyLink}`);
     return false;
   }
 
@@ -546,10 +550,7 @@ export async function sendOrgApprovalEmail(
   const { subject, html, text } = buildOrgApprovalEmail(to, code, org, ttlMinutes);
 
   if (!isSmtpConfigured()) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Org approval code for ${to}:`);
-    console.log(`   ${code}   (${org.orgName}, expires in ${ttlMinutes} minutes)`);
-    console.log(`=============================================\n`);
+    logUnsent('Org approval code', to, `${code}   (${org.orgName}, expires in ${ttlMinutes} minutes)`);
     return false;
   }
 
@@ -602,14 +603,10 @@ export function buildWelcomeEmail(to: string, opts: { name: string; orgName: str
 }
 
 export async function sendWelcomeEmail(to: string, opts: { name: string; orgName: string }): Promise<void> {
-  const isConfigured = isSmtpConfigured();
   const { subject, html, text } = buildWelcomeEmail(to, opts);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Welcome email for ${to}:`);
-    console.log(`   account ready in ${opts.orgName}`);
-    console.log(`=============================================\n`);
+  if (!isSmtpConfigured()) {
+    logUnsent('Welcome email', to, `account ready in ${opts.orgName}`);
     return;
   }
 
@@ -651,14 +648,10 @@ export function buildOrgSuspendedEmail(to: string, opts: { name: string; orgName
 }
 
 export async function sendOrgSuspendedEmail(to: string, opts: { name: string; orgName: string }): Promise<void> {
-  const isConfigured = isSmtpConfigured();
   const { subject, html, text } = buildOrgSuspendedEmail(to, opts);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Suspension notice for ${to}:`);
-    console.log(`   ${opts.orgName} has been suspended`);
-    console.log(`=============================================\n`);
+  if (!isSmtpConfigured()) {
+    logUnsent('Suspension notice', to, `${opts.orgName} has been suspended`);
     return;
   }
 
@@ -700,14 +693,10 @@ export function buildOrgDeletedEmail(to: string, opts: { name: string; orgName: 
 }
 
 export async function sendOrgDeletedEmail(to: string, opts: { name: string; orgName: string }): Promise<void> {
-  const isConfigured = isSmtpConfigured();
   const { subject, html, text } = buildOrgDeletedEmail(to, opts);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Deletion notice for ${to}:`);
-    console.log(`   ${opts.orgName} has been permanently removed`);
-    console.log(`=============================================\n`);
+  if (!isSmtpConfigured()) {
+    logUnsent('Deletion notice', to, `${opts.orgName} has been permanently removed`);
     return;
   }
 
@@ -792,23 +781,21 @@ export function buildServiceExpiryEmail(
   };
 }
 
-export async function sendServiceExpiryEmail(to: string, opts: { orgName: string; serviceName: string; endDate: Date; daysLeft: number }): Promise<void> {
-  const isConfigured = isSmtpConfigured();
+/** Returns whether it went out: the reminder job retries what did not. */
+export async function sendServiceExpiryEmail(to: string, opts: { orgName: string; serviceName: string; endDate: Date; daysLeft: number }): Promise<boolean> {
   const { subject, html, text } = buildServiceExpiryEmail(to, opts);
 
-  if (!isConfigured) {
-    console.log(`\n=============================================`);
-    console.log(`[Email Mock - SMTP Not Configured] Service expiry reminder for ${to}:`);
-    console.log(`   ${opts.serviceName} — ${opts.daysLeft >= 0 ? `expires in ${opts.daysLeft}d` : `expired ${-opts.daysLeft}d ago`}`);
-    console.log(`=============================================\n`);
-    return;
+  if (!isSmtpConfigured()) {
+    return logUnsent('Service expiry reminder', to, `${opts.serviceName} — ${opts.daysLeft >= 0 ? `expires in ${opts.daysLeft}d` : `expired ${-opts.daysLeft}d ago`}`);
   }
 
   try {
     await transporter.sendMail({ from: `"${BRAND_NAME}" <${env.MAIL_FROM}>`, to, subject, html, text });
     console.log(`Service expiry reminder sent to ${to}`);
+    return true;
   } catch (error) {
     console.error('Error sending service expiry reminder:', error);
+    return false;
   }
 }
 
@@ -873,7 +860,7 @@ export async function sendTicketEmail(
   const text = [opts.intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), ...(description ? [`Description: ${description}`] : []), `Latest comment${commentBy ? ` (${commentBy})` : ''}: ${comment}`, '', `Open ticket: ${link}`, textFooter(to)].join('\n');
 
   if (!isSmtpConfigured()) {
-    console.log(`[Email Mock - SMTP Not Configured] Ticket email to ${to}: ${opts.subject}`);
+    logUnsent('Ticket email', to, opts.subject);
     return;
   }
   try {

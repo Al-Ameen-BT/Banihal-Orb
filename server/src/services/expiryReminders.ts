@@ -7,10 +7,10 @@ import { sendServiceExpiryEmail } from '../modules/mail/mail.service';
 // fires exactly ONCE per service: a reminder is sent only when the whole
 // remaining-days count equals one of the windows, and once sent the service is
 // bookmarked with lastRemindedAt (today) so the same window cannot re-fire. As
-// the count ticks down day by day each window hits exactly one day.
+// the count ticks down day by day each window hits exactly one day. The bookmark is
+// set only once a mail went out, so a failed one is retried on the next pass.
 //
-// A service that just expired without ever being reminded (e.g. a manually
-// back-dated end date) gets a single final notice, then is bookmarked too.
+// An expired service gets a single final notice, then is bookmarked too.
 
 const DAY = 86_400_000;
 
@@ -23,26 +23,32 @@ export function reminderWindows(): number[] {
   return parsed.length ? parsed : DEFAULT_REMINDER_WINDOWS;
 }
 
-const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+// Older expiries are left alone: nobody is told today about a service that ended months
+// ago, and an address that always bounces is not retried forever.
+const EXPIRED_NOTICE_DAYS = 7;
+
+const startOfDay = (at: Date) => { const d = new Date(at); d.setHours(0, 0, 0, 0); return d; };
 
 /** Send every due expiry reminder. Returns the number of services reminded. */
 export async function runExpiryReminders(now = new Date()): Promise<number> {
-  const today = startOfToday();
+  const today = startOfDay(now);
   const windows = new Set(reminderWindows());
   const services = await prisma.customerService.findMany({
     where: { endDate: { gte: today } },
     include: { customer: { select: { name: true, mailId: true } } },
   });
 
-  // Expired-but-never-reminded services get one final notice on their first pass.
-  const expired = await prisma.customerService.findMany({
-    where: { endDate: { lt: today }, lastRemindedAt: null },
+  // Expired services whose last reminder (if any) came before the end date.
+  const expired = (await prisma.customerService.findMany({
+    where: { endDate: { lt: today, gte: new Date(today.getTime() - EXPIRED_NOTICE_DAYS * DAY) } },
     include: { customer: { select: { name: true, mailId: true } } },
-  });
+  })).filter((s) => !s.lastRemindedAt || startOfDay(s.lastRemindedAt) <= s.endDate);
 
   let reminded = 0;
   for (const s of [...services, ...expired]) {
-    const daysLeft = Math.ceil((s.endDate.getTime() - now.getTime()) / DAY);
+    // Calendar days, not 24h blocks: this runs all day, and a count that changed at the
+    // end date's time of day would hit one window on two dates and mail it twice.
+    const daysLeft = Math.round((startOfDay(s.endDate).getTime() - today.getTime()) / DAY);
     const due = s.endDate.getTime() < today.getTime() || windows.has(daysLeft);
     if (!due) continue;
     if (s.lastRemindedAt && s.lastRemindedAt >= today) continue;
@@ -51,34 +57,31 @@ export async function runExpiryReminders(now = new Date()): Promise<number> {
     const recipients = new Set(admins.map((a) => a.email));
     if (s.customer.mailId) recipients.add(s.customer.mailId);
 
+    let delivered = false;
     for (const email of recipients) {
-      try {
-        await sendServiceExpiryEmail(email, { orgName: s.customer.name, serviceName: s.name, endDate: s.endDate, daysLeft });
-      } catch {
-        // mail failure is non-fatal — skip the bookmark so the next pass retries.
-        continue;
-      }
+      if (await sendServiceExpiryEmail(email, { orgName: s.customer.name, serviceName: s.name, endDate: s.endDate, daysLeft })) delivered = true;
     }
+    if (!delivered) continue; // no bookmark, so the next pass tries again
 
-    await prisma.customerService.update({ where: { id: s.id }, data: { lastRemindedAt: new Date() } });
+    await prisma.customerService.update({ where: { id: s.id }, data: { lastRemindedAt: now } });
     reminded += 1;
   }
   return reminded;
 }
 
-/** Start the daily loop. Re-entrant fast: the day-gate skips until tomorrow. */
+/** Check every 30 minutes; the per-service bookmark keeps each reminder to one a day. */
 export function startExpiryReminders(): void {
-  let lastRanDay = '';
+  let running = false;
   const tick = async () => {
-    const today = new Date();
-    const day = today.toISOString().slice(0, 10);
-    if (day === lastRanDay) return;
-    lastRanDay = day;
+    if (running) return; // a slow relay can make one pass outlast the interval
+    running = true;
     try {
       const n = await runExpiryReminders();
-      if (n > 0) console.log(`📧 Expiry reminders: ${n} service(s) mailed today`);
+      if (n > 0) console.log(`📧 Expiry reminders: ${n} service(s) mailed`);
     } catch (err) {
       console.error('⚠️  Expiry reminder pass failed:', err);
+    } finally {
+      running = false;
     }
   };
   void tick();
