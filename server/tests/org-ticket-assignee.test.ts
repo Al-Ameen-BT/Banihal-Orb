@@ -16,11 +16,12 @@ vi.mock('../src/modules/ticketing/ticketing.service', () => ({
   addComment: vi.fn(async (_me: string, _t: string, _c: string, _f: unknown, extras: { mentions: string[] }) => { mentioned.push(...extras.mentions); return []; }),
 }));
 const mentioned: string[] = [];
+let core: { reporterId: string; assigneeId: string | null } = { reporterId: ME, assigneeId: COLLEAGUE };
 const platformMentionList = vi.fn(async () => [{ id: 'other-org-user', name: 'X', email: 'x@other' }]);
 vi.mock('../src/modules/ticketing/services/mentionCandidates', () => ({ listMentionCandidates: () => platformMentionList() }));
 vi.mock('../src/modules/ticketing/ticketing.client', async () => ({
   listOrgStaff: vi.fn(async () => [{ id: COLLEAGUE, name: 'C', email: 'c@x', role: 'developer' }]),
-  getTicketCore: vi.fn(async () => ({ reporterId: 'me', assigneeId: COLLEAGUE, labels: [], status: 'todo' })),
+  getTicketCore: vi.fn(async () => ({ labels: [], status: 'todo', ...core })),
 }));
 vi.mock('../src/modules/ticketing/identity', () => ({ resolveTicketActor: vi.fn(async (id: string) => ({ id: id === 'me' ? ME : `tk-${id}`, role: 'developer' })) }));
 vi.mock('../src/modules/ticketing/services/assigneeSettings', () => ({
@@ -46,7 +47,7 @@ async function call(fn: (req: never, res: never, next: never) => Promise<void>, 
 }
 const ticket = { title: 'T', description: 'd', projectId: '11111111-1111-1111-1111-111111111111' };
 
-beforeEach(() => { created.length = 0; updated.length = 0; mentioned.length = 0; perms = ['tickets.escalate']; platformMentionList.mockClear(); });
+beforeEach(() => { created.length = 0; updated.length = 0; mentioned.length = 0; perms = ['tickets.escalate']; platformMentionList.mockClear(); core = { reporterId: ME, assigneeId: COLLEAGUE }; });
 
 describe('org ticket assignment', () => {
   it('assigns a member ticket to the org admin at creation', async () => {
@@ -97,6 +98,15 @@ describe('org ticket assignment', () => {
     expect(await call(ctrl.updateTicket, 'ORG_ADMIN', { assigneeId: PLATFORM_ADMIN })).toEqual({ status: 403, code: 'ASSIGNEE_NOT_ALLOWED' });
     expect(updated).toHaveLength(0);
     expect((await call(ctrl.updateTicket, 'ORG_ADMIN', { status: 'in_progress' })).status).toBe(200);
+  });
+
+  it('lets a member edit only a ticket assigned to them, not one they handed to someone else', async () => {
+    expect(await call(ctrl.updateTicket, 'USER', { status: 'in_progress' })).toEqual({ status: 403, code: 'TICKET_EDIT_FORBIDDEN' });
+    core = { reporterId: COLLEAGUE, assigneeId: ME };
+    expect((await call(ctrl.updateTicket, 'USER', { status: 'in_progress' })).status).toBe(200);
+    core = { reporterId: ME, assigneeId: null }; // old unassigned ticket stays with its reporter
+    expect((await call(ctrl.updateTicket, 'USER', { status: 'in_progress' })).status).toBe(200);
+    expect(updated).toHaveLength(2);
   });
 
   it('org users can only @mention people in their own organization', async () => {

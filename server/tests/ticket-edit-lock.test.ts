@@ -4,7 +4,7 @@ import { prisma } from '../src/config/database';
 import { ticketPrisma, adminTicketPrisma } from '../src/config/ticketDatabase';
 
 // Edit lock on TICKET mutations — OWNER-BASED by default:
-//   - plain USER      → may edit only a ticket they opened (reporter)
+//   - plain USER      → may edit only a ticket assigned to them (reporter if unassigned)
 //   - ORG_ADMIN       → may edit any ticket inside their org scope
 //   - platform staff  → may edit ANY ticket only while holding the `tickets.manage`
 //                       permission (the ADMINISTRATION privilege); with plain
@@ -56,8 +56,11 @@ describe.skipIf(!ready)('Ticket edit lock', () => {
     const adminCookies = await loginAs('orgadmin@example.com');
     const projectId = await createProject(adminCookies);
     const userCookies = await loginAs('creator@example.com');
+    // The member keeps it (the form's default): the assignee is who edits.
+    const pool = (await request(app).get('/api/ticketing/assignees').set('Cookie', userCookies).expect(200)).body.assignees as Array<{ id: string; email: string }>;
+    const self = pool.find((a) => a.email === 'creator@example.com')!;
     const created = await request(app).post('/api/ticketing/tickets').set('Cookie', userCookies).send({
-      title: 'Made by me', description: 'Mine to fix', type: 'task', priority: 'medium', projectId,
+      title: 'Made by me', description: 'Mine to fix', type: 'task', priority: 'medium', projectId, assigneeId: self.id,
     });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const ticket = created.body as { id: string; ticketNumber: string };
@@ -81,7 +84,7 @@ describe.skipIf(!ready)('Ticket edit lock', () => {
     expect(res.body.code).toBe('FEATURE_DISABLED');
   });
 
-  it('locks an assignee who is not the creator out of editing — 403 TICKET_EDIT_FORBIDDEN', async () => {
+  it('lets a member edit a ticket assigned to them that they did not create', async () => {
     const org = await createTestOrg('Assignee Lock Org');
     await createTestUser(org.id, 'boss@example.com', 'ORG_ADMIN');
     await createTestUser(org.id, 'assignee@example.com', 'USER');
@@ -100,14 +103,12 @@ describe.skipIf(!ready)('Ticket edit lock', () => {
 
     const ticket = await createTicket(bossCookies, "Not the assignee's ticket", assigneeId!.id);
 
-    // The assignee's scope includes them (owner via assigneeId), so this reaches the
-    // EDIT LOCK itself — and the lock is what says no.
+    // The assignee's scope includes them (owner via assigneeId); the ticket is theirs to work.
     const res = await request(app).patch(`/api/ticketing/tickets/${ticket.id}`).set('Cookie', assigneeCookies)
-      .send({ title: 'Assignees cannot reword it' });
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('TICKET_EDIT_FORBIDDEN');
+      .send({ title: 'The assignee rewords it' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(await ticketPrisma.tickets.findUnique({ where: { id: ticket.id }, select: { title: true } }))
-      .toMatchObject({ title: "Not the assignee's ticket" });
+      .toMatchObject({ title: 'The assignee rewords it' });
   });
 
   it('keeps the tickets.write split for platform staff (intern denied, employee allowed)', async () => {

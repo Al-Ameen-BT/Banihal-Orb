@@ -961,7 +961,7 @@ export function useTicketAssignees(enabled = true) {
  *
  * Mirrors the server's assertCanEditTicket (UI courtesy, not a boundary):
  *   - ORG_ADMIN may edit any ticket their scope reaches.
- *   - A plain USER may edit only a ticket they reported.
+ *   - A plain USER may edit only a ticket assigned to them (the reporter, if unassigned).
  *   - Platform staff (ADMINISTRATOR) may edit ANY ticket when they hold
  *     `tickets.manage` (the Administrator privilege); otherwise, with only
  *     `tickets.write`, they may edit a ticket they own — reported by them or
@@ -977,8 +977,8 @@ export function useCanEditTicket(ticket: Pick<TicketDTO, 'reporter' | 'assignee'
     !!person?.email && !!user.email && person.email.toLowerCase() === user.email.toLowerCase();
   const owned = owns(ticket.reporter) || owns(ticket.assignee);
   if (user.role === 'ADMINISTRATOR') return !!user.permissions?.includes('tickets.manage') || (owned && !!user.permissions?.includes('tickets.write'));
-  // USER (customer): only the creator can edit their own ticket.
-  return owns(ticket.reporter);
+  // USER (customer): only the assignee works the ticket (the reporter, if unassigned).
+  return owns(ticket.assignee ?? ticket.reporter);
 }
 
 /** Where the caret sits inside an unfinished "@fragment", or null. */

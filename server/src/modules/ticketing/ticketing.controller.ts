@@ -31,8 +31,9 @@ const notFound = (what: string) => Object.assign(new Error(`${what} not found`),
 //
 // The lock is OWNER-BASED by default:
 //   - ORG_ADMIN (customer side) may edit any ticket their scope reaches (unchanged).
-//   - A plain USER may edit a ticket they OPENED (the reporter/creator), and nothing
-//     else (unchanged).
+//   - A plain USER may edit only a ticket ASSIGNED to them. Once the reporter hands it
+//     to someone else, it is that person's to work; an old ticket with no assignee
+//     stays with its reporter.
 //   - Platform staff (ADMINISTRATOR) holding ONLY `tickets.write` may edit a ticket
 //     they OWN — created by them (reporter) or assigned to them (assignee). An
 //     employee who merely sees the ticket in the shared queue cannot touch it, and
@@ -60,10 +61,9 @@ async function assertCanEditTicket(req: Request, core: { reporterId: string | nu
   // ORG_ADMIN: any ticket inside their already-asserted org scope.
   if (role === 'ORG_ADMIN') return;
 
-  // CUSTOMER (USER): only the ticket they OPENED. Being merely the assignee does
-  // NOT grant edit — the owner of a customer ticket is its creator.
+  // CUSTOMER (USER): only the ticket assigned to them (the reporter, if none is).
   if (role !== 'ADMINISTRATOR') {
-    if (core.reporterId === me.id) return;
+    if ((core.assigneeId ?? core.reporterId) === me.id) return;
     throw Object.assign(new Error('You do not have permission to edit this ticket.'), {
       status: 403, code: 'TICKET_EDIT_FORBIDDEN',
     });
