@@ -43,7 +43,7 @@ describe('users.changeRole', () => {
 vi.mock('../src/modules/ticketing/ticketing.controller', () => Object.fromEntries(
   ('activityFeed addComment approveTicket claimTicket createProject createSla createTicket dashboardOverview declineTicket ' +
    'deleteProject deleteSla downloadAttachment escalateTicket escalationAlerts getActivity getAlerts getAnalytics getComments ' +
-   'getReport getStats getTicket getTicketAttachments getWatchers listAssignees listCustomers listMentionCandidates listProjects ' +
+   'getReport getStats getTicket getTicketAttachments getTicketPath getWatchers listAssignees listCustomers listMentionCandidates listProjects ' +
    'listSlas listTickets myUpdates ticketSummary unwatchTicket updateProject updateSla updateTicket uploadTicketAttachments watchTicket')
     .split(' ').map((name) => [name, (_req: unknown, res: { json: (b: unknown) => void }) => res.json({ ok: name })]),
 ));

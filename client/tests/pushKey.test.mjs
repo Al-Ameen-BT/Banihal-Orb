@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
-// push-client.ts has no imports and touches browser APIs only inside functions,
-// so its pure helpers load fine in Node once transpiled.
-const src = readFileSync(new URL('../src/lib/push-client.ts', import.meta.url), 'utf8');
+// push-client.ts touches browser APIs and its one import (the API client, which Node
+// cannot resolve) only inside functions, so its pure helpers load fine without it.
+const src = readFileSync(new URL('../src/lib/push-client.ts', import.meta.url), 'utf8')
+  .replace("import api from '@/lib/api';", '');
 const { outputText } = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
 const { sameKey, urlBase64ToUint8Array } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
