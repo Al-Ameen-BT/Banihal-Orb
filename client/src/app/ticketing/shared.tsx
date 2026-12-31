@@ -207,7 +207,12 @@ export function OrgNumberTag({ ticket }: { ticket: Pick<TicketDTO, 'labels'> }) 
     <span className="font-mono text-[10px] font-bold text-amber-800 bg-amber-100 ring-1 ring-inset ring-amber-600/30 px-2 py-0.5 rounded">Org #{n}</span>
   ) : null;
 }
-const PATH_ROLE: Record<string, string> = { admin: 'Banihal Technologies', manager: 'Organization Admin', developer: 'User' };
+// Colours of the role badges on the Users page; platform staff read as "Banihal Support".
+const PATH_ROLE: Record<string, { label: string; cls: string }> = {
+  admin:     { label: 'Banihal Support', cls: 'text-rose-700 bg-rose-50' },
+  manager:   { label: 'Org Admin',     cls: 'text-violet-700 bg-violet-50' },
+  developer: { label: 'User',          cls: 'text-slate-600 bg-slate-100' },
+};
 const PATH_STEP: Record<TicketPathStep['kind'], string> = { created: 'Created', assigned: 'Assigned', escalated: 'Escalated' };
 /** Who created the ticket, who it went to and who escalated it, oldest first. */
 export function TicketPath({ ticket }: { ticket: Pick<TicketDTO, 'id' | 'updatedAt'> }) {
@@ -222,16 +227,24 @@ export function TicketPath({ ticket }: { ticket: Pick<TicketDTO, 'id' | 'updated
       {isError ? <p className="text-xs text-red-600">The ticket path could not be loaded.</p>
         : !path ? <p className="text-xs text-slate-400">Loading…</p> : (
           <ol className="space-y-1.5 text-xs">
-            {path.map((s, i) => (
-              <li key={i} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 whitespace-nowrap">
+            {path.map((s, i) => {
+              const role = PATH_ROLE[s.person?.role ?? ''];
+              return (
+              <li key={i} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] sm:grid-cols-[4.5rem_minmax(0,1fr)_auto] items-baseline gap-x-2 sm:gap-x-3 whitespace-nowrap">
                 <span className="text-slate-500">{PATH_STEP[s.kind]}</span>
-                <span className="truncate font-semibold text-slate-800"
-                  title={s.person ? [s.person.name, PATH_ROLE[s.person.role ?? '']].filter(Boolean).join(' · ') : undefined}>
-                  {s.person?.name ?? 'Nobody'}
+                {/* The name gives way first, so the role is always readable. */}
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="truncate font-semibold text-slate-800" title={s.person?.name}>{s.person?.name ?? 'Nobody'}</span>
+                  {role && <span className={`flex-shrink-0 rounded px-1 sm:px-1.5 py-0.5 text-[11px] font-semibold ${role.cls}`}>{role.label}</span>}
                 </span>
-                <span className="text-slate-400 tabular-nums">{fmtDateTime(s.at)}</span>
+                <span className="text-slate-400 tabular-nums" title={fmtDateTime(s.at)}>
+                  {/* Phones drop the year, or the badge leaves no room for the name. */}
+                  <span className="sm:hidden">{new Date(s.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="hidden sm:inline">{fmtDateTime(s.at)}</span>
+                </span>
               </li>
-            ))}
+              );
+            })}
           </ol>
         )}
     </div>
