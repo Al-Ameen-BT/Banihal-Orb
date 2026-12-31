@@ -477,7 +477,7 @@ export function AttachmentGrid({ attachments, size = 'md' }: { attachments: AnyA
 }
 
 // ─── Create ticket form (role-driven field set) ──────────────────────────────────
-type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'client' | 'clientEmail' | 'contact' | 'branch' | 'optionalContactEmail' | 'optionalContactPhone' | 'onSite' | 'labels';
+type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'client' | 'clientEmail' | 'contact' | 'branch' | 'optionalContactEmail' | 'optionalContactPhone' | 'onSite';
 // 'client', 'clientEmail' + 'contact' are ADMINISTRATOR-only — they read/write the admin
 // store's Customers table, which org-level roles must not reach (also enforced server-side:
 // the controller strips those fields for any other role).
@@ -488,12 +488,12 @@ type FormField = 'project' | 'type' | 'priority' | 'status' | 'assignee' | 'clie
 // an odd run strands its last field beside an empty half. Adding a field means adding it
 // here AND checking that parity — nothing else in this file decides the layout.
 //
-//   full: project / type / priority ... onSite ... labels
+//   full: project / type / priority ... onSite
 //   rows: status | assignee, client | clientEmail, contact | branch, optionalContactEmail | optionalContactPhone
 const ROLE_FIELDS: Record<Role, FormField[]> = {
   USER:          ['project', 'priority', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
-  ORG_ADMIN:     ['project', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'labels'],
-  ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'onSite', 'labels'],
+  ORG_ADMIN:     ['project', 'priority', 'status', 'assignee', 'branch', 'optionalContactEmail', 'optionalContactPhone'],
+  ADMINISTRATOR: ['project', 'type', 'priority', 'status', 'assignee', 'client', 'clientEmail', 'contact', 'branch', 'optionalContactEmail', 'optionalContactPhone', 'onSite'],
 };
 
 // How an assignee / staff option is labelled, for every pool in the ticketing UI.
@@ -510,7 +510,7 @@ export function staffLabel(s: { name: string; role: string; title?: string }, vi
 }
 
 // The only place a field's width is decided. Everything unlisted is half-width.
-const FULL_WIDTH: ReadonlySet<FormField> = new Set<FormField>(['project', 'type', 'priority', 'onSite', 'labels']);
+const FULL_WIDTH: ReadonlySet<FormField> = new Set<FormField>(['project', 'type', 'priority', 'onSite']);
 const span = (f: FormField) => (FULL_WIDTH.has(f) ? 'sm:col-span-2' : undefined);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -582,7 +582,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
   const [optionalContactEmail, setOptionalContactEmail] = useState('');
   const [optionalContactPhone, setOptionalContactPhone] = useState('');
   const [onSite, setOnSite] = useState(false);
-  const [labelsText, setLabelsText] = useState('');
   const [images, setImages] = useState<File[]>([]);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -633,7 +632,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
     setTitle(''); setDescription(''); setProjectId(''); setType('task'); setPriority('low');
     setStatus('todo'); setAssigneeId(''); setBranch(''); setOnSite(false); setError(null);
     setCustomerId(''); setClientEmail(''); setPrefilledEmail(''); setContactPerson(''); setPrefilledContact('');
-    setLabelsText('');
     setImages([]); setUploadWarning(null);
   }
 
@@ -673,11 +671,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
         ...(has('optionalContactEmail') && optionalContactEmail.trim() ? { optionalContactEmail: optionalContactEmail.trim() } : {}),
         ...(has('optionalContactPhone') && optionalContactPhone.trim() ? { optionalContactPhone: optionalContactPhone.trim() } : {}),
         ...(has('onSite') ? { onSiteSupportRequired: onSite } : {}),
-        // Both caps mirror the server's schema (labels: array(string.max(60)).max(30)).
-        // Only the count was capped here, so a single long label failed the WHOLE
-        // ticket with a 400 — truncate instead of rejecting what the user typed.
-        ...(has('labels') && labelsText.trim()
-          ? { labels: labelsText.split(',').map((l) => l.trim().slice(0, 60)).filter(Boolean).slice(0, 30) } : {}),
       });
       const { ticketNumber, id: newTicketId } = data as TicketDTO;
       // Attachments need a ticket id, so they upload as a second call. A failed upload
@@ -855,14 +848,6 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
                 className="w-4 h-4 rounded border-slate-300 text-brand focus:ring-2 focus:ring-brand/40 cursor-pointer" />
               <span className="text-sm text-slate-700">On-site support required</span>
             </label>
-          </div>
-        );
-      case 'labels':
-        return (
-          <div key={f} className={span(f)}>
-            <FieldLabel htmlFor="tk-labels">Labels</FieldLabel>
-            <input id="tk-labels" value={labelsText} onChange={(e) => setLabelsText(e.target.value)}
-              className="input" placeholder="Comma separated — e.g. billing, urgent-callback" />
           </div>
         );
       default: return null;
