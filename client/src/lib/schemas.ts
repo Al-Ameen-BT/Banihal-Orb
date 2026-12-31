@@ -381,7 +381,6 @@ export interface ReportTicketRow {
   reporterEmail: string | null;
   branch: string | null;
   onSiteSupportRequired: boolean;
-  labels: string[];
   createdAt: string;
   updatedAt: string;
   dueDate: string | null;

@@ -954,7 +954,6 @@ const REPORT_FIELDS: ReportField[] = [
   { key: 'branch', label: 'Branch', value: (t) => t.branch ?? '' },
   { key: 'onSiteSupportRequired', label: 'On-site', value: (t) => t.onSiteSupportRequired,
     render: (t) => (t.onSiteSupportRequired ? 'Yes' : 'No') },
-  { key: 'labels', label: 'Labels', value: (t) => t.labels.join(', ') },
 ];
 
 // Mirrors REPORT_ROW_CAP in server/src/modules/ticketing/ticketing.client.ts — used

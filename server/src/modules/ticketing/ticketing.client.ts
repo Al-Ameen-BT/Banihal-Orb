@@ -909,7 +909,7 @@ export interface ReportTicketRow {
   customerId: string | null; customerName: string | null;
   assigneeId: string | null; assigneeName: string | null;
   reporterName: string | null; reporterEmail: string | null;
-  branch: string | null; onSiteSupportRequired: boolean; labels: string[];
+  branch: string | null; onSiteSupportRequired: boolean;
   createdAt: string; updatedAt: string; dueDate: string | null;
   pausedTime: string | null; totalPausedTime: number;
   resolvedAt: string | null;
@@ -981,7 +981,7 @@ createdAt: true, updatedAt: true, dueDate: true, pausedTime: true, totalPausedTi
         assigneeId: r.assigneeId, assigneeName: a ? `${a.firstName} ${a.lastName}`.trim() : null,
         reporterName: rep ? `${rep.firstName} ${rep.lastName}`.trim() : null,
         reporterEmail: rep?.email ?? null,
-        branch: r.branch, onSiteSupportRequired: r.onSiteSupportRequired, labels: r.labels,
+        branch: r.branch, onSiteSupportRequired: r.onSiteSupportRequired,
         createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
         dueDate: r.dueDate?.toISOString() ?? null,
         pausedTime: r.pausedTime?.toISOString() ?? null, totalPausedTime: r.totalPausedTime,
