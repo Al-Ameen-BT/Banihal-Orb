@@ -810,6 +810,7 @@ export async function sendTicketStatusEmail(
   opts: {
     ticketNumber: string; title: string; oldStatus: string; newStatus: string;
     priority: string; description: string; ticketId: string; latestComment?: MailComment | undefined;
+    changes?: [string, string][];
   },
 ): Promise<void> {
   await sendTicketEmail(to, {
@@ -821,6 +822,7 @@ export async function sendTicketStatusEmail(
       ['Priority', opts.priority],
       ['Previous status', opts.oldStatus],
       ['Status', opts.newStatus],
+      ...(opts.changes ?? []),
     ],
     description: opts.description,
     ticketId: opts.ticketId,

@@ -57,7 +57,7 @@ export const CreateTicketSchema = z.object({
   labels: z.array(z.string().max(60)).max(30).optional(),
   branch: z.string().max(255).nullable().optional(),
   optionalContactEmail: z.string().trim().email().max(255).nullable().optional(),
-  optionalContactPhone: z.string().trim().max(50).nullable().optional(),
+  optionalContactPhone: z.string().trim().regex(/^\+?\d{7,15}$/, 'Use 7 to 15 digits, with an optional + at the start').nullable().optional(),
   onSiteSupportRequired: z.coerce.boolean().optional(),
   // ORG_ADMIN only: chose the "Banihal Support" (auto-escalation) assignee. The ticket
   // is created in the org store assigned to that org admin, then auto-escalated to the platform

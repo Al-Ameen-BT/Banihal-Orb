@@ -1,5 +1,5 @@
 import { Request } from 'express';
-import { userLabels } from '../ticketing/labels';
+import { isReservedLabel, userLabels } from '../ticketing/labels';
 import { getTicketDb } from '../../config/ticketDatabase';
 import { audit } from '../../lib/audit';
 import * as ticketing from '../ticketing/ticketing.service';
@@ -107,7 +107,11 @@ export async function updateTicket(req: Request, id: string, input: ExternalUpda
     await assertTicketInScope(req, id);
     const before = await getTicketCore(id);
     const actor = await ticketActor(id);
-    const dto = await ticketing.updateTicket(actor, id, input);
+    // `labels` replaces the whole set: keep the system's (approval state, optional contact), as the UI route does.
+    const patch = input.labels
+      ? { ...input, labels: [...((before?.labels ?? []) as string[]).filter(isReservedLabel), ...userLabels(input.labels)] }
+      : input;
+    const dto = await ticketing.updateTicket(actor, id, patch);
     if (input.status && before && before.status !== dto.status) {
       // A status the machine itself changed is a status_changed event for the
       // key that made the change (or, default store, the whole org's consumers).

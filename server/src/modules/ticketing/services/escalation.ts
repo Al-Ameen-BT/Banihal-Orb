@@ -7,7 +7,7 @@ import { getTicketNumberFormat, resolveOrgCode } from './numberFormat';
 import { prisma } from '../../../config/database';
 import { sendTicketEmail } from '../../mail/mail.service';
 import { DEFAULT_ESCALATION_EMAIL, escalationContent, escalationRecipients, getEscalationEmail } from './escalationMail';
-import { latestComment } from './ticketNotify';
+import { latestComment, mailContactChangeInBackground } from './ticketNotify';
 import { notify } from '../../notifications/notifications.service';
 
 // ─── Escalation: client (b2b_ticket) → administrators (b2b_ticketing_admin) ────
@@ -223,13 +223,15 @@ export async function escalateTicket(
       ? (await resolveTicketActor(initialAdminAssigneeB2bId, 'ADMINISTRATOR')).id
       : undefined;
     await db.updateTicketRow(sourceTicketId, {
-      labels: [...source.labels, 'escalated'],
+      // push, not a rewrite: source.labels has the optional contact stripped out.
+      labels: { push: 'escalated' },
       ...(defaultAssignee ? { assigneeId: defaultAssignee } : {}),
     });
     await db.writeActivity({ type: 'updated', ticketId: sourceTicketId, userId: actor.id, field: 'escalated', newValue: true, description: 'Escalated to Banihal Technologies' });
     if (defaultAssignee) {
       await db.writeActivity({ type: 'assigned', ticketId: sourceTicketId, userId: actor.id, field: 'assigneeId', newValue: defaultAssignee, description: 'Assigned to Banihal Technologies on escalation' });
     }
+    mailContactChangeInBackground(sourceTicketId, [['Escalated', 'To Banihal Technologies']]);
   });
 
   // Every platform administrator and the support mailbox get the details. Never awaited: the

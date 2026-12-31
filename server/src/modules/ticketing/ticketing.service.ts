@@ -5,7 +5,7 @@ import { nextTicketNumber } from './utils/ticketNumber';
 import { getTicketNumberFormat, resolveOrgCode } from './services/numberFormat';
 import { getNextAssignee, withLastAssigned } from './utils/roundRobin';
 import { pausePatch } from './services/slaService';
-import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground, notifyTicketCommentedInBackground, mailOptionalContactOnCreate } from './services/ticketNotify';
+import { notifyTicketAssignedInBackground, notifyTicketStatusChangedInBackground, notifyTicketCommentedInBackground, mailOptionalContactOnCreate, mailContactChangeInBackground, ticketChanges } from './services/ticketNotify';
 import type { B2bIdentity } from './identity';
 import { mirrorComment, mirrorFields, mirrorAttachment, mirrorStatusUpdate, mirrorAdminTicketChanges, mirrorInBackground } from './services/escalationMirror';
 import { isBreached } from './services/dashboardAggregate';
@@ -216,6 +216,9 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
     assertProjectVisible(target, projectOwner);
   }
 
+  // Only a ticket with an optional contact needs the full before/after comparison.
+  const before = (current.labels as string[]).some((l) => l.startsWith('contact-email:')) ? await db.getTicketById(id) : null;
+
   // SLA pause accounting on a status transition.
   const patch = input.status !== undefined
     ? pausePatch({ status: current.status, pausedTime: current.pausedTime, totalPausedTime: current.totalPausedTime }, input.status)
@@ -283,8 +286,11 @@ export async function updateTicket(actorId: string, id: string, input: UpdateTic
   if (reassigned && input.assigneeId) {
     notifyTicketAssignedInBackground({ ticket, assigneeTicketUserId: input.assigneeId, actorTicketUserId: actorId });
   }
+  const changes = before ? ticketChanges(before, ticket) : [];
   if (input.status !== undefined && input.status !== current.status) {
-    notifyTicketStatusChangedInBackground({ ticket, oldStatus: current.status, newStatus: input.status, actorTicketUserId: actorId });
+    notifyTicketStatusChangedInBackground({ ticket, oldStatus: current.status, newStatus: input.status, actorTicketUserId: actorId, changes });
+  } else {
+    mailContactChangeInBackground(ticket, changes);
   }
   const statusChanged = input.status !== undefined && input.status !== current.status;
   const priorityChanged = input.priority !== undefined && input.priority !== current.priority;
@@ -491,9 +497,13 @@ export async function claimPendingOrgAdminTicket(claimerId: string, ticketId: st
   if (!current || current.assignee !== null || !current.labels.includes('pending:org-admin')) return null;
   const won = await db.claimTicket(ticketId, claimerId); // atomic: WHERE assigneeId IS NULL
   if (!won) return null;
-  await db.updateTicketRow(ticketId, { labels: current.labels.filter((l) => l !== 'pending:org-admin') });
+  // The raw labels: the DTO's have the optional contact stripped out.
+  const labels = ((await db.getTicketCore(ticketId))?.labels ?? []) as string[];
+  await db.updateTicketRow(ticketId, { labels: labels.filter((l) => l !== 'pending:org-admin') });
   await db.writeActivity({ type: 'assigned', ticketId, userId: claimerId, field: 'assigneeId', newValue: claimerId, description: 'Auto-assigned to the organization admin on open' });
-  return (await db.getTicketById(ticketId))!;
+  const ticket = (await db.getTicketById(ticketId))!;
+  mailContactChangeInBackground(ticket, ticketChanges(current, ticket));
+  return ticket;
 }
 
 // ─── Collaboration: comments / attachments / watchers / history ─────────────────
@@ -596,6 +606,7 @@ export async function addTicketAttachments(actorId: string, ticketId: string, fi
   if (!exists) throw notFound('Ticket');
   for (const f of files) await db.addTicketAttachment(ticketId, f, actorId);
   await db.writeActivity({ type: 'attachment_added', ticketId, userId: actorId, description: `${files.length} file(s) attached` });
+  if (files.length) mailContactChangeInBackground(ticketId, [['Files attached', String(files.length)]]);
   mirrorInBackground(() => mirrorAttachment(ticketId, actorId, files));
   return db.listTicketAttachments(ticketId);
 }

@@ -208,6 +208,7 @@ export function OrgNumberTag({ ticket }: { ticket: Pick<TicketDTO, 'labels'> }) 
   ) : null;
 }
 const PATH_ROLE: Record<string, string> = { admin: 'Banihal Technologies', manager: 'Organization Admin', developer: 'User' };
+const PATH_STEP: Record<TicketPathStep['kind'], string> = { created: 'Created', assigned: 'Assigned', escalated: 'Escalated' };
 /** Who created the ticket, who it went to and who escalated it, oldest first. */
 export function TicketPath({ ticket }: { ticket: Pick<TicketDTO, 'id' | 'updatedAt'> }) {
   // updatedAt in the key: opening a ticket can assign it, which must show up here.
@@ -220,19 +221,15 @@ export function TicketPath({ ticket }: { ticket: Pick<TicketDTO, 'id' | 'updated
       <p className="eyebrow mb-1.5">Ticket path</p>
       {isError ? <p className="text-xs text-red-600">The ticket path could not be loaded.</p>
         : !path ? <p className="text-xs text-slate-400">Loading…</p> : (
-          <ol className="space-y-1 text-xs text-slate-600">
+          <ol className="space-y-1.5 text-xs">
             {path.map((s, i) => (
-              <li key={i} className="break-words">
-                {i > 0 && <span aria-hidden="true" className="text-slate-400">→ </span>}
-                {!s.person ? 'Unassigned' : (
-                  <>
-                    {s.kind === 'created' ? 'Created by' : s.kind === 'escalated' ? 'Escalated by' : 'Assigned to'}{' '}
-                    <span className="font-semibold text-slate-800">{s.person.name}</span>
-                    {s.person.role && PATH_ROLE[s.person.role] && ` (${PATH_ROLE[s.person.role]})`}
-                    {s.kind === 'escalated' && ' to Banihal Technologies'}
-                  </>
-                )}
-                <span className="text-slate-400"> · {fmtDateTime(s.at)}</span>
+              <li key={i} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 whitespace-nowrap">
+                <span className="text-slate-500">{PATH_STEP[s.kind]}</span>
+                <span className="truncate font-semibold text-slate-800"
+                  title={s.person ? [s.person.name, PATH_ROLE[s.person.role ?? '']].filter(Boolean).join(' · ') : undefined}>
+                  {s.person?.name ?? 'Nobody'}
+                </span>
+                <span className="text-slate-400 tabular-nums">{fmtDateTime(s.at)}</span>
               </li>
             ))}
           </ol>
@@ -831,7 +828,10 @@ export function NewTicketForm({ projects, onCreated, onCancel, role = 'USER' }: 
         return (
           <div key={f}>
             <FieldLabel htmlFor="tk-opt-phone">Optional contact phone</FieldLabel>
-            <input id="tk-opt-phone" type="tel" value={optionalContactPhone} onChange={(e) => setOptionalContactPhone(e.target.value)} maxLength={50} className="input" placeholder="+91 98765 43210" />
+            {/* Same rule as the server's CreateTicketSchema. Cleaning the value, not a maxLength, lets a pasted "+91 98765 43210" through. */}
+            <input id="tk-opt-phone" type="tel" value={optionalContactPhone}
+              onChange={(e) => setOptionalContactPhone(e.target.value.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '').slice(0, 16))}
+              pattern="\+?[0-9]{7,15}" title="7 to 15 digits, with an optional + at the start" className="input" placeholder="+919876543210" />
           </div>
         );
       case 'onSite':

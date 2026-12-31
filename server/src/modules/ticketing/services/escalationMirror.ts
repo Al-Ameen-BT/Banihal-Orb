@@ -3,7 +3,7 @@ import { prisma } from '../../../config/database';
 import * as db from '../ticketing.client';
 import { resolveTicketActor, resolveB2bIdentity } from '../identity';
 import { notify } from '../../notifications/notifications.service';
-import { formatStatusLabel, mailStatusChange, notifyTicketCommented, participants } from './ticketNotify';
+import { contactOf, formatStatusLabel, mailContactChange, mailStatusChange, notifyTicketCommented, participants, ticketChanges } from './ticketNotify';
 
 // ─── Escalation mirror: keep an escalated ticket and its admin copy in step ────
 // escalateTicket COPIES a ticket from the shared store (b2b_ticket) into the
@@ -105,7 +105,12 @@ export async function mirrorFields(ticketId: string, data: { reasonForDelay?: st
 
   const link = await findLink(ticketId);
   if (!link) return;
-  await runWithTicketDb(link.scope, () => db.updateTicketRow(link.ticketId, data));
+  await runWithTicketDb(link.scope, async () => {
+    const before = await db.getTicketById(link.ticketId);
+    await db.updateTicketRow(link.ticketId, data);
+    const after = await db.getTicketById(link.ticketId);
+    if (before && after) await mailContactChange(after, ticketChanges(before, after));
+  });
 }
 
 // Mirror ticket-level attachments added after escalation onto the counterpart ticket.
@@ -119,6 +124,8 @@ export async function mirrorAttachment(ticketId: string, actorId: string, files:
   await runWithTicketDb(link.scope, async () => {
     for (const f of files) await db.addTicketAttachment(link.ticketId, f, author);
     await db.writeActivity({ type: 'attachment_added', ticketId: link.ticketId, userId: author, description: `${files.length} file(s) attached` });
+    const ticket = await db.getTicketById(link.ticketId);
+    if (ticket) await mailContactChange(ticket, [['Files attached', String(files.length)]]);
   });
 }
 
@@ -170,6 +177,7 @@ export async function mirrorAdminTicketChanges(
   if (Object.keys(updateData).length === 0) return;
 
   await runWithTicketDb('default', async () => {
+    const before = await db.getTicketById(link.ticketId);
     await db.updateTicketRow(link.ticketId, updateData);
 
     if (changes.priority && changes.priority.old !== changes.priority.new) {
@@ -194,6 +202,9 @@ export async function mirrorAdminTicketChanges(
       });
     }
 
+    const sourceTicket = await db.getTicketById(link.ticketId);
+    const otherChanges = before && sourceTicket ? ticketChanges(before, sourceTicket) : [];
+
     if (changes.status && changes.status.old !== changes.status.new) {
       const newLabel = formatStatusLabel(changes.status.new);
       await db.writeActivity({
@@ -206,7 +217,6 @@ export async function mirrorAdminTicketChanges(
         description: `Banihal Technologies updated status: ${formatStatusLabel(changes.status.old)} → ${newLabel}`,
       });
 
-      const sourceTicket = await db.getTicketById(link.ticketId);
       if (!sourceTicket) return;
 
       const recipients = await participants(sourceTicket, bridgedActorId, actorB2b?.userId);
@@ -223,7 +233,9 @@ export async function mirrorAdminTicketChanges(
         });
       }
       await mailStatusChange(sourceTicket, changes.status.old, changes.status.new,
-        [...recipients.map((r) => r.email), sourceTicket.optionalContactEmail]);
+        [...recipients.map((r) => r.email), await contactOf(sourceTicket)], otherChanges);
+    } else if (sourceTicket) {
+      await mailContactChange(sourceTicket, otherChanges);
     }
   });
 }
